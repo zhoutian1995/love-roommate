@@ -377,7 +377,7 @@ test('poop effect windows use an explicit fully transparent native background', 
   const effectCss = fs.readFileSync(path.join(skillRoot, 'assets', 'electron-template', 'src', 'renderer', 'effect.css'), 'utf8');
   const poopSvg = fs.readFileSync(path.join(skillRoot, 'assets', 'electron-template', 'src', 'assets', 'effects', 'poop.svg'), 'utf8');
 
-  const effectWindow = main.match(/function createEffectWindow[\s\S]*?return win;\n}/)?.[0] || '';
+  const effectWindow = main.match(/function createEffectWindow[\s\S]*?return win;\r?\n}/)?.[0] || '';
   assert.match(effectWindow, /transparent:\s*true/);
   assert.match(effectWindow, /backgroundColor:\s*['"]#00000000['"]/i);
   assert.match(effectCss, /background:\s*transparent/);
