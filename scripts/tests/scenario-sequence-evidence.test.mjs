@@ -26,8 +26,14 @@ function fixture(t, { scenario, selfId }) {
   fs.writeFileSync(path.join(configDir, 'behaviors.json'), JSON.stringify({}));
   const samples = Array.from({ length: 10 }, (_, index) => ({
     phase: scenario === 'centipede' ? 'centipede' : 'poopChase',
-    leader: { x: 100 + index * 10, y: 100, vx: 100, vy: 0, frame: 0 },
-    pets: ids.map((id, petIndex) => ({ id, x: 100 + index * 10 - petIndex * 60, y: 100, vx: 100, vy: 0, frame: 0 })),
+    formationActive: false,
+    leader: { x: scenario === 'centipede' ? 100 + index * 10 : 100, y: 100, vx: scenario === 'centipede' ? 100 : 0, vy: 0, frame: 0 },
+    pets: ids.map((id, petIndex) => ({ id, x: 100 - petIndex * 60, y: 100 + petIndex * 12, vx: 0, vy: 0, frame: 0 })),
+    selfPoopContact: scenario === 'poop-chase' ? {
+      sourceId: selfId,
+      firstFollowerId: ids.find((id) => id !== selfId),
+      distance: 4
+    } : null,
     droppings: scenario === 'poop-chase' ? [{
       sourceId: selfId,
       targetId: index < 5 ? 'person-2' : 'person-3',
@@ -51,32 +57,36 @@ function writePoopChaseReport(reportDir, samples, ids) {
   for (const label of ['active', 'eating-person-2', 'eating-person-3', 'handoff-person-2-to-person-3']) {
     fs.writeFileSync(path.join(reportDir, `${label}.png`), label);
   }
-  const horizontalFrames = ids.map((id, index) => ({
+  const queueFrames = ids.map((id, index) => ({
     id,
-    bounds: { x: 100 + index * 180, y: 240, width: 180, height: 180 }
+    bounds: { x: 100 + index * 180, y: 240 + index * 12, width: 180, height: 180 }
   }));
+  const visibleDropping = [{
+    id: 'poop-1', visible: true, alphaCoverage: 0.42, transparentCornerRatio: 1,
+    desktopForegroundRatio: 0.08, desktopMatchRatio: 0.8
+  }];
   const report = {
     scenario: 'poop-chase',
     samples,
     captures: [
       {
         label: 'active', composition: 'active.png', captureKind: 'desktop-compositor', releaseEligible: true,
-        frames: structuredClone(horizontalFrames),
+        frames: structuredClone(queueFrames), droppings: structuredClone(visibleDropping),
         evidence: null
       },
       {
         label: 'eating-person-2', composition: 'eating-person-2.png', captureKind: 'desktop-compositor', releaseEligible: true,
-        frames: structuredClone(horizontalFrames),
+        frames: structuredClone(queueFrames), droppings: structuredClone(visibleDropping),
         evidence: { kind: 'eating-climax', elapsedMs: 900, eaterId: 'person-2' }
       },
       {
         label: 'eating-person-3', composition: 'eating-person-3.png', captureKind: 'desktop-compositor', releaseEligible: true,
-        frames: structuredClone(horizontalFrames),
+        frames: structuredClone(queueFrames), droppings: structuredClone(visibleDropping),
         evidence: { kind: 'eating-climax', elapsedMs: 2100, eaterId: 'person-3' }
       },
       {
         label: 'handoff-person-2-to-person-3', composition: 'handoff-person-2-to-person-3.png', captureKind: 'desktop-compositor', releaseEligible: true,
-        frames: structuredClone(horizontalFrames),
+        frames: structuredClone(queueFrames), droppings: structuredClone(visibleDropping),
         evidence: { kind: 'handoff-return', elapsedMs: 1500, returningEaterId: 'person-2', nextEaterId: 'person-3' }
       }
     ]
@@ -198,26 +208,30 @@ test('scenario gate rejects self-poop evidence with only one eater and no return
   }
   const fullFrames = ids.map((id, index) => ({
     id,
-    bounds: { x: 100 + index * 180, y: 240, width: 180, height: 180 }
+    bounds: { x: 100 + index * 180, y: 240 + index * 12, width: 180, height: 180 }
   }));
+  const visibleDropping = [{
+    id: 'poop-1', visible: true, alphaCoverage: 0.42, transparentCornerRatio: 1,
+    desktopForegroundRatio: 0.08, desktopMatchRatio: 0.8
+  }];
   const valid = {
     scenario: 'poop-chase',
     samples,
     captures: [
       {
-        label: 'active', composition: 'active.png', captureKind: 'desktop-compositor', releaseEligible: true, frames: fullFrames,
+        label: 'active', composition: 'active.png', captureKind: 'desktop-compositor', releaseEligible: true, frames: fullFrames, droppings: visibleDropping,
         evidence: null
       },
       {
-        label: 'eating-person-2', composition: 'eating-person-2.png', captureKind: 'desktop-compositor', releaseEligible: true, frames: fullFrames,
+        label: 'eating-person-2', composition: 'eating-person-2.png', captureKind: 'desktop-compositor', releaseEligible: true, frames: fullFrames, droppings: visibleDropping,
         evidence: { kind: 'eating-climax', elapsedMs: 900, eaterId: 'person-2' }
       },
       {
-        label: 'eating-person-3', composition: 'eating-person-3.png', captureKind: 'desktop-compositor', releaseEligible: true, frames: fullFrames,
+        label: 'eating-person-3', composition: 'eating-person-3.png', captureKind: 'desktop-compositor', releaseEligible: true, frames: fullFrames, droppings: visibleDropping,
         evidence: { kind: 'eating-climax', elapsedMs: 2100, eaterId: 'person-3' }
       },
       {
-        label: 'handoff-person-2-to-person-3', composition: 'handoff-person-2-to-person-3.png', captureKind: 'desktop-compositor', releaseEligible: true, frames: fullFrames,
+        label: 'handoff-person-2-to-person-3', composition: 'handoff-person-2-to-person-3.png', captureKind: 'desktop-compositor', releaseEligible: true, frames: fullFrames, droppings: visibleDropping,
         evidence: { kind: 'handoff-return', elapsedMs: 1500, returningEaterId: 'person-2', nextEaterId: 'person-3' }
       }
     ]
@@ -227,17 +241,15 @@ test('scenario gate rejects self-poop evidence with only one eater and no return
   assert.equal(accepted.status, 0, accepted.stderr);
 });
 
-test('scenario gate rejects self-poop samples whose horizontal queue Y spread exceeds one pixel', (t) => {
+test('scenario gate rejects self-poop samples whose selected-self rear is detached from the first follower head', (t) => {
   const { project, reportDir, samples, ids } = fixture(t, { scenario: 'poop-chase', selfId: 'person-1' });
-  const diagonalSamples = samples.map((sample) => ({
-    ...sample,
-    pets: sample.pets.map((pet, index) => ({ ...pet, y: 100 + index * 2 }))
-  }));
-  const { reportPath } = writePoopChaseReport(reportDir, diagonalSamples, ids);
+  const detached = structuredClone(samples);
+  detached[4].selfPoopContact.distance = 60;
+  const { reportPath } = writePoopChaseReport(reportDir, detached, ids);
 
   const result = verify(project, 'poop-chase', reportPath);
-  assert.notEqual(result.status, 0, 'poop-chase samples with a 4px Y spread unexpectedly passed the horizontal queue release gate');
-  assert.match(result.stderr, /horizontal|y spread|aligned|one pixel/i);
+  assert.notEqual(result.status, 0, 'a detached selected-self rear and first-follower head unexpectedly passed');
+  assert.match(result.stderr, /rear|head|contact|detached|first follower/i);
 });
 
 test('scenario gate requires the scheduled active self-poop compositor capture', (t) => {
@@ -251,6 +263,25 @@ test('scenario gate requires the scheduled active self-poop compositor capture',
   assert.match(result.stderr, /active.*capture|capture.*active/i);
 });
 
+test('scenario gate rejects an opaque white-square dropping window', (t) => {
+  const { project, reportDir, samples, ids } = fixture(t, { scenario: 'poop-chase', selfId: 'person-1' });
+  const { reportPath, report } = writePoopChaseReport(reportDir, samples, ids);
+  const active = report.captures.find((capture) => capture.label === 'active');
+  active.droppings = [{
+    id: 'poop-1',
+    visible: true,
+    alphaCoverage: 1,
+    transparentCornerRatio: 0,
+    desktopForegroundRatio: 0.2,
+    desktopMatchRatio: 1
+  }];
+  fs.writeFileSync(reportPath, JSON.stringify(report, null, 2));
+
+  const result = verify(project, 'poop-chase', reportPath);
+  assert.notEqual(result.status, 0, 'an opaque rectangular poop window unexpectedly passed');
+  assert.match(result.stderr, /transparent|opaque|white|corner|dropping/i);
+});
+
 test('scenario gate rejects a self-poop sample that duplicates one character while omitting another', (t) => {
   const { project, reportDir, samples, ids } = fixture(t, { scenario: 'poop-chase', selfId: 'person-1' });
   const forgedSamples = structuredClone(samples);
@@ -262,31 +293,10 @@ test('scenario gate rejects a self-poop sample that duplicates one character whi
   assert.match(result.stderr, /every character|duplicate|missing|participant/i);
 });
 
-test('scenario gate accepts a self-poop row whose Y spread is exactly one pixel', (t) => {
+test('scenario gate accepts a connected self-poop queue that is not forced into one horizontal row', (t) => {
   const { project, reportDir, samples, ids } = fixture(t, { scenario: 'poop-chase', selfId: 'person-1' });
-  const boundarySamples = samples.map((sample) => ({
-    ...sample,
-    pets: sample.pets.map((pet, index) => ({ ...pet, y: 100 + (index === 1 ? 1 : 0) }))
-  }));
-  const { reportPath } = writePoopChaseReport(reportDir, boundarySamples, ids);
+  const { reportPath } = writePoopChaseReport(reportDir, samples, ids);
 
   const result = verify(project, 'poop-chase', reportPath);
   assert.equal(result.status, 0, result.stderr);
 });
-
-for (const captureLabel of ['active', 'eating-person-2', 'eating-person-3', 'handoff-person-2-to-person-3']) {
-  test(`scenario gate rejects ${captureLabel} compositor frame bounds whose horizontal queue Y spread exceeds one pixel`, (t) => {
-    const { project, reportDir, samples, ids } = fixture(t, { scenario: 'poop-chase', selfId: 'person-1' });
-    const { reportPath, report } = writePoopChaseReport(reportDir, samples, ids);
-    const capture = report.captures.find((entry) => entry.label === captureLabel);
-    capture.frames = capture.frames.map((frame, index) => ({
-      ...frame,
-      bounds: { ...frame.bounds, y: frame.bounds.y + index * 2 }
-    }));
-    fs.writeFileSync(reportPath, JSON.stringify(report, null, 2));
-
-    const result = verify(project, 'poop-chase', reportPath);
-    assert.notEqual(result.status, 0, `${captureLabel} compositor bounds with a 4px Y spread unexpectedly passed the horizontal queue release gate`);
-    assert.match(result.stderr, /horizontal|y spread|aligned|one pixel/i);
-  });
-}

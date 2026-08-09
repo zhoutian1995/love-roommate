@@ -52,6 +52,31 @@ function performancePhaseWaitMs(durationMs) {
   return Math.max(0, Number(durationMs) || 0) + 250;
 }
 
+function performancePhasePlan(behaviors = {}) {
+  const requiredPhases = ['idle'];
+  if (behaviors.centipede?.enabled) requiredPhases.push('centipede');
+  if (behaviors.poopChase?.enabled) requiredPhases.push('poop-chase');
+  const pauseSourcePhase = behaviors.poopChase?.enabled
+    ? 'poop-chase'
+    : behaviors.centipede?.enabled
+      ? 'centipede'
+      : 'idle';
+  const pauseMode = pauseSourcePhase === 'poop-chase'
+    ? 'poopChase'
+    : pauseSourcePhase === 'centipede'
+      ? 'centipede'
+      : 'free';
+  requiredPhases.push('pause');
+  if (behaviors.groupShout?.enabled) requiredPhases.push('dad-shout', 'grandpa-shout');
+  requiredPhases.push('soak');
+  return {
+    requiredPhases,
+    pauseSourcePhase,
+    pauseMode,
+    pauseRequiresEffect: pauseSourcePhase !== 'idle'
+  };
+}
+
 function compensatedTickerDelay(paused, frameWorkMs) {
   return Math.max(0, nextTickerDelay(paused) - Math.max(0, Number(frameWorkMs) || 0));
 }
@@ -225,8 +250,8 @@ function summarizePerformancePhase({ durationMs, frameIntervalsMs = [], eventLoo
 function summarizeProcessLifecycle(phases) {
   const peak = (name) => Number(phases?.[name]?.processes?.peakCount) || 0;
   const idlePeak = peak('idle');
-  const specialModePeak = Math.max(peak('centipede'), peak('poop-chase'));
-  const postSpecialPeak = Math.max(peak('dad-shout'), peak('grandpa-shout'), peak('pause'), peak('soak'));
+  const specialModePeak = Math.max(idlePeak, peak('centipede'), peak('poop-chase'));
+  const postSpecialPeak = Math.max(idlePeak, peak('dad-shout'), peak('grandpa-shout'), peak('pause'), peak('soak'));
   return {
     policy: 'reuse-hidden-effect-renderers',
     idlePeak,
@@ -280,6 +305,27 @@ function evaluatePerformanceReport(report, thresholds = DEFAULT_PERFORMANCE_THRE
   const expectedPetIds = Array.isArray(report?.expectedPetIds) && report.expectedPetIds.length ? report.expectedPetIds : null;
   const expectedFingerprint = context.expectedRuntimeFingerprint;
   const expectedCandidateFingerprint = context.expectedCandidateFingerprint;
+  const legacyPhasePlan = {
+    requiredPhases: ['idle', 'centipede', 'poop-chase', 'dad-shout', 'grandpa-shout', 'soak', 'pause'],
+    pauseSourcePhase: 'poop-chase',
+    pauseMode: 'poopChase',
+    pauseRequiresEffect: true
+  };
+  const expectedPhasePlan = context.expectedPhasePlan || null;
+  const phasePlan = expectedPhasePlan || report?.phasePlan || legacyPhasePlan;
+  if (expectedPhasePlan && JSON.stringify(report?.phasePlan) !== JSON.stringify(expectedPhasePlan)) {
+    addViolation(violations, 'phase-plan', 'Performance report phase plan does not match the modes enabled by the actual user project.');
+  }
+  const requiredPhases = Array.isArray(phasePlan?.requiredPhases) && phasePlan.requiredPhases.length
+    ? phasePlan.requiredPhases
+    : legacyPhasePlan.requiredPhases;
+  if (expectedPhasePlan) {
+    const actualPhaseNames = Object.keys(report?.phases || {}).sort();
+    const expectedPhaseNames = [...requiredPhases].sort();
+    if (JSON.stringify(actualPhaseNames) !== JSON.stringify(expectedPhaseNames)) {
+      addViolation(violations, 'unexpected-phase', 'Performance report measured a missing or unselected behavior phase.');
+    }
+  }
   if (report?.schemaVersion !== PERFORMANCE_REPORT_SCHEMA_VERSION) {
     addViolation(violations, 'report-schema', `Performance report schemaVersion must be ${PERFORMANCE_REPORT_SCHEMA_VERSION}.`);
   }
@@ -308,7 +354,6 @@ function evaluatePerformanceReport(report, thresholds = DEFAULT_PERFORMANCE_THRE
     addViolation(violations, 'startup-visible', `Startup-to-visible must be positive and no more than ${thresholds.startupVisibleMsMax}ms.`);
   }
 
-  const requiredPhases = ['idle', 'centipede', 'poop-chase', 'dad-shout', 'grandpa-shout', 'soak', 'pause'];
   for (const name of requiredPhases) {
     const phase = report?.phases?.[name];
     if (!phase) {
@@ -366,12 +411,16 @@ function evaluatePerformanceReport(report, thresholds = DEFAULT_PERFORMANCE_THRE
   if (report?.soak?.memoryGrowthMetric !== 'private-bytes' || !Number.isFinite(report?.soak?.memoryGrowthMb) || report.soak.memoryGrowthMb > thresholds.soakGrowthMbMax) {
     addViolation(violations, 'soak-growth', `Soak private-memory growth exceeded ${thresholds.soakGrowthMbMax}MB or used an unverified metric.`);
   }
-  if (report?.pauseContext?.modeBeforePause !== 'poopChase' || report.pauseContext.modeDuringPause !== 'poopChase'
-    || report.pauseContext.visibleEffectWindows < 1 || report.pauseContext.stateFingerprintBefore !== report.pauseContext.stateFingerprintAfter) {
-    addViolation(violations, 'pause-special-mode', 'Pause must freeze an active poop-chase effect state instead of measuring idle mode.');
+  const expectedVisibleEffects = phasePlan.pauseRequiresEffect ? 1 : 0;
+  if (report?.pauseContext?.modeBeforePause !== phasePlan.pauseMode || report.pauseContext.modeDuringPause !== phasePlan.pauseMode
+    || (phasePlan.pauseRequiresEffect
+      ? report.pauseContext.visibleEffectWindows < expectedVisibleEffects
+      : report.pauseContext.visibleEffectWindows !== expectedVisibleEffects)
+    || report.pauseContext.stateFingerprintBefore !== report.pauseContext.stateFingerprintAfter) {
+    addViolation(violations, 'pause-active-mode', `Pause must freeze the selected ${phasePlan.pauseSourcePhase} performance state.`);
   }
-  if (report?.pauseComparison?.activePhase !== 'poop-chase' || !Number.isFinite(report.pauseComparison.ratio) || report.pauseComparison.ratio > thresholds.pauseCpuRatioMax) {
-    addViolation(violations, 'pause-cpu-drop', `Pause CPU ratio exceeded ${thresholds.pauseCpuRatioMax} or did not use the active poop-chase phase.`);
+  if (report?.pauseComparison?.activePhase !== phasePlan.pauseSourcePhase || !Number.isFinite(report.pauseComparison.ratio) || report.pauseComparison.ratio > thresholds.pauseCpuRatioMax) {
+    addViolation(violations, 'pause-cpu-drop', `Pause CPU ratio exceeded ${thresholds.pauseCpuRatioMax} or did not use the selected active phase.`);
   }
   if (!Number.isFinite(report?.pauseComparison?.tickerRatio) || report.pauseComparison.tickerRatio > thresholds.pauseTickerRatioMax) {
     addViolation(violations, 'pause-ticker-drop', `Pause ticker activity ratio exceeded ${thresholds.pauseTickerRatioMax}.`);
@@ -474,6 +523,7 @@ module.exports = {
   evaluatePerformanceReport,
   nextTickerSchedule,
   nextTickerDelay,
+  performancePhasePlan,
   performancePhaseWaitMs,
   petRenderKey,
   runtimeBuildMetadataForProject,

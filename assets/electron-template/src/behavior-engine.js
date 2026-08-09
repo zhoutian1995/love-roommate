@@ -113,6 +113,21 @@ class BehaviorEngine {
     };
   }
 
+  isSelectedSelf(petOrCharacter) {
+    const selfId = this.config.selection?.userCharacterId;
+    return Boolean(selfId && petOrCharacter?.id === selfId);
+  }
+
+  holdSelectedSelfStanding(pet) {
+    if (!this.isSelectedSelf(pet)) return false;
+    pet.vx = 0;
+    pet.vy = 0;
+    pet.action = pet.direction === 'left' ? 'idle_left' : 'idle_right';
+    pet.effect = '';
+    pet.effectSize = this.config.render.effectSize;
+    return true;
+  }
+
   windowPadding() {
     const size = this.config.render.spriteSize;
     const windowSize = this.config.render.windowSize;
@@ -145,6 +160,7 @@ class BehaviorEngine {
   createPet(character, index) {
     const display = this.displays[index % this.displays.length];
     const bounds = this.petPositionBounds(display);
+    const selectedSelf = this.isSelectedSelf(character);
     const speed = this.randomBetween(this.behaviors.freeRoam.speedMin, this.behaviors.freeRoam.speedMax);
     const direction = this.random() > 0.5 ? 1 : -1;
     return {
@@ -153,10 +169,12 @@ class BehaviorEngine {
       hueRotate: character.hueRotate || 0,
       x: bounds.minX + this.random() * Math.max(1, bounds.maxX - bounds.minX),
       y: clamp(bounds.maxY - 8 - this.random() * Math.min(120, display.workArea.height / 5), bounds.minY, bounds.maxY),
-      vx: direction * speed,
-      vy: this.randomBetween(-10, 10),
+      vx: selectedSelf ? 0 : direction * speed,
+      vy: selectedSelf ? 0 : this.randomBetween(-10, 10),
       direction: direction > 0 ? 'right' : 'left',
-      action: direction > 0 ? 'crawl_right' : 'crawl_left',
+      action: selectedSelf
+        ? (direction > 0 ? 'idle_right' : 'idle_left')
+        : (direction > 0 ? 'crawl_right' : 'crawl_left'),
       frame: 0,
       phrase: '',
       phraseUntil: 0,
@@ -364,7 +382,37 @@ class BehaviorEngine {
 
   setDragging(id, dragging, position) {
     const pet = this.pets.find((item) => item.id === id);
-    if (!pet || this.mode === 'centipede' || this.mode === 'poopChase') return;
+    if (!pet) return;
+    if (this.mode === 'poopChase') {
+      const { leader, participants, hasUser } = this.poopChaseParticipants();
+      if (!hasUser || pet.id !== leader?.id || this.formationTransition) return;
+      pet.dragging = dragging;
+      if (position) {
+        const display = this.getDisplayForPoint({
+          x: position.x + this.config.render.spriteSize / 2,
+          y: position.y + this.config.render.spriteSize / 2
+        });
+        const target = this.clampLeaderForConnectedFormation(position, participants, display, 'poopChase');
+        const dx = target.x - leader.x;
+        const dy = target.y - leader.y;
+        for (const participant of participants) {
+          participant.x += dx;
+          participant.y += dy;
+          participant.vx = 0;
+          participant.vy = 0;
+        }
+        for (const dropping of this.droppings) {
+          dropping.x += dx;
+          dropping.y += dy;
+          dropping.vx = 0;
+          dropping.vy = 0;
+        }
+        if (this.poopRelay) this.poopRelay.lastUpdatedAt = this.elapsed;
+      }
+      leader.action = `poop_${leader.direction}`;
+      return;
+    }
+    if (this.mode === 'centipede') return;
     pet.dragging = dragging;
     if (position) {
       pet.x = position.x;
@@ -699,9 +747,10 @@ class BehaviorEngine {
       const previous = staged[index - 1];
       const pet = staged[index];
       const rear = this.anchorPoint(previous, 'rear');
-      const mouth = this.anchorsFor(pet, 'right').mouth || this.anchorsFor(pet, 'right').head;
-      pet.x = rear.x - mouth[0] * size + connectionOverlap;
-      pet.y = 0;
+      const anchors = this.anchorsFor(pet, 'right');
+      const connection = index === 1 ? anchors.head : (anchors.mouth || anchors.head);
+      pet.x = rear.x - connection[0] * size + connectionOverlap;
+      pet.y = rear.y - connection[1] * size;
     }
     return staged;
   }
@@ -775,6 +824,7 @@ class BehaviorEngine {
       else if (Math.abs(deltaX) >= 0.01) pet.direction = deltaX > 0 ? 'right' : 'left';
       if (!this.moveActorToward(pet, target, dt)) allArrived = false;
       if (transition.kind === 'shout-recipient') pet.action = pet.direction === 'right' ? 'idle_right' : 'idle_left';
+      else if (transition.kind === 'self-poop' && this.isSelectedSelf(pet)) pet.action = `poop_${pet.direction}`;
       else pet.action = pet.direction === 'right' ? 'crawl_right' : 'crawl_left';
       pet.frame = 0;
       pet.effect = '';
@@ -875,9 +925,6 @@ class BehaviorEngine {
       phase: 'forming',
       phaseUntil: Number.POSITIVE_INFINITY
     };
-    this.createRelayDropping(settings, participants);
-    this.poopRelay.phase = 'forming';
-    this.poopRelay.phaseUntil = Number.POSITIVE_INFINITY;
     return this.mode;
   }
 
@@ -895,7 +942,9 @@ class BehaviorEngine {
     if (!participants.length) return { targets: new Map(), skippedReason: 'no-eligible-participants' };
     const size = this.config.render.spriteSize;
     const activeDisplay = display || this.getDisplayForPoint({ x: participants[0].x + size / 2, y: participants[0].y + size / 2 });
-    const staged = this.stagedPoopChaseRow(participants);
+    const staged = this.config.selection?.userCharacterId
+      ? this.stagedPoopChaseRow(participants)
+      : this.stagedCentipede(participants);
     const extents = this.centipedeWindowExtents(staged);
     if (extents.width > activeDisplay.workArea.width || extents.height > activeDisplay.workArea.height) {
       return { targets: new Map(), skippedReason: 'insufficient-work-area' };
@@ -956,6 +1005,7 @@ class BehaviorEngine {
       pet.effect = '';
       pet.effectSize = this.config.render.effectSize;
       if (pet.dragging) return;
+      if (this.holdSelectedSelfStanding(pet)) return;
       if (!this.petFitsWorkArea(pet)) {
         const previousX = pet.x;
         const previousY = pet.y;
@@ -1153,6 +1203,7 @@ class BehaviorEngine {
       this.updateCursorDropping(cursor, leader, dt);
       if (this.formationTransition) {
         if (!this.updateFormationTransition(dt)) return;
+        if (participants[0]) this.initializeTrail(participants[0], participants.length);
         this.poopRelay.phase = 'active';
       }
       const cursorPoop = this.droppings[0] || this.safePoint(cursor, this.anchorPoint(leader, 'head'));
@@ -1161,33 +1212,17 @@ class BehaviorEngine {
         maxSpeed: Math.min(settings.maxSpeed || this.behaviors.centipede.maxSpeed, this.behaviors.centipede.maxSpeed),
         maxAcceleration: settings.maxAcceleration || this.behaviors.centipede.maxAcceleration
       };
-      this.updatePoopChaseParticipants(participants, dt, cursorPoop, cursorSettings);
-      for (let index = 0; index < participants.length; index += 1) {
-        const pet = participants[index];
-        pet.action = `centipede_${pet.direction}`;
-        pet.effect = index === participants.length - 1 && cursorSettings.flies && this.behaviors.prankEffects.enabled ? 'flies' : '';
-        pet.effectSize = this.config.render.effectSize;
-        pet.phrase = index === 0 ? '别跑！' : '';
-        pet.phraseUntil = index === 0 ? Number.POSITIVE_INFINITY : 0;
-        pet.dragging = false;
-      }
+      this.updateCentipedeParticipants(participants, dt, cursorPoop, cursorSettings);
       return;
     }
 
     if (this.formationTransition) {
       const gathered = this.updateFormationTransition(dt);
-      const formingDropping = this.droppings[0];
-      if (formingDropping) {
-        const point = this.anchorPoint(leader, 'rear');
-        Object.assign(formingDropping, { x: point.x, y: point.y, vx: leader.vx, vy: leader.vy });
-      }
       leader.action = `poop_${leader.direction}`;
       if (!gathered) return;
-      this.poopRelay.phase = 'sourceHold';
-      this.poopRelay.phaseUntil = this.elapsed + Math.max(0, settings.initialDropDelayMs || settings.dropVisibleBeforeEatMs || 0) / 1000;
-      this.poopRelay.lastUpdatedAt = this.elapsed;
+      this.createRelayDropping(settings, participants);
     }
-    this.updatePoopChaseParticipants(participants, dt, cursor, settings);
+    if (!this.droppings.length) this.createRelayDropping(settings, participants);
 
     const participantIds = new Set([leader.id, ...followers.map((pet) => pet.id)]);
     for (const pet of this.pets) {
@@ -1211,7 +1246,7 @@ class BehaviorEngine {
       pet.effectSize = eating ? settings.stinkSize : this.config.render.effectSize;
       pet.phrase = eating ? '啊呜！' : waitingToEat ? '下一个！' : '';
       pet.phraseUntil = eating ? pet.eatUntil : 0;
-      pet.dragging = false;
+      if (pet.id !== leader.id) pet.dragging = false;
     }
   }
 
@@ -1302,10 +1337,10 @@ class BehaviorEngine {
     const display = this.getDisplayForPoint({ x: source.x + size / 2, y: source.y + size / 2 });
     const workArea = display.workArea;
     if (target) {
-      const mouth = this.anchorPoint(target, 'mouth');
+      const head = this.anchorPoint(target, 'head');
       return {
-        x: clamp((rear.x + mouth.x) / 2, workArea.x + radius, workArea.x + workArea.width - radius),
-        y: clamp((rear.y + mouth.y) / 2, workArea.y + radius, workArea.y + workArea.height - radius)
+        x: clamp((rear.x + head.x) / 2, workArea.x + radius, workArea.x + workArea.width - radius),
+        y: clamp((rear.y + head.y) / 2, workArea.y + radius, workArea.y + workArea.height - radius)
       };
     }
     const clearance = Math.max(radius + 2, size * 0.1);
@@ -1334,7 +1369,7 @@ class BehaviorEngine {
     const targetIndex = finite(this.poopRelay?.targetIndex) ? this.poopRelay.targetIndex : 1;
     const target = participants[targetIndex];
     if (!source || !target) return;
-    const point = this.anchorPoint(source, 'rear');
+    const point = this.droppingPoint(source, settings, target);
     source.poopUntil = this.elapsed + Math.max(settings.poopDurationMs, settings.dropVisibleBeforeEatMs + settings.eatDurationMs) / 1000;
     const dropping = {
       id: `poop-${this.nextDroppingId++}`,
@@ -1390,7 +1425,7 @@ class BehaviorEngine {
     relay.lastUpdatedAt = this.elapsed;
 
     if (relay.phase === 'sourceHold') {
-      this.moveDroppingToward(dropping, this.anchorPoint(source, 'rear'), dt, relaySpeed, relayAcceleration);
+      this.moveDroppingToward(dropping, this.droppingPoint(source, settings, participants[1]), dt, relaySpeed, relayAcceleration);
       if (this.elapsed >= relay.phaseUntil) relay.phase = 'travelling';
       return;
     }

@@ -22,7 +22,10 @@ test('public Skill documents are strict UTF-8 without mojibake', () => {
     'references/codex-runtime.md',
     'references/visual-generation.md',
     'references/workflow-commands.md',
-    'references/self-check.md'
+    'references/self-check.md',
+    'docs/README.md',
+    'docs/release-evidence-template.md',
+    'docs/发布检查清单.md'
   ]) readUtf8(relative);
 });
 
@@ -60,8 +63,9 @@ test('README documents both self branches and a separate 90-point humor gate', (
 
   assert.match(readme, /有本人时，本人站立不跪，其他角色全部跪下喊爸爸或爷爷/);
   assert.match(readme, /明确回复本人不在照片里时，全员跪下喊爸爸或爷爷/);
-  assert.match(readme, /本人是唯一且持续的拉屎者，其他角色轮流冲上去追吃、吃完归队/);
-  assert.match(readme, /鼠标控制一坨点击穿透的屎，所有角色组成不断链的人形蜈蚣追着它爬/);
+  assert.match(readme, /有本人时[^\n]*固定队形[^\n]*屁股[^\n]*首位非本人[^\n]*头[^\n]*到位[^\n]*(?:接力|追吃)/);
+  assert.match(readme, /只有主动拖拽本人[^\n]*整个队形[^\n]*重新定位[^\n]*松手后固定/);
+  assert.match(readme, /鼠标控制一坨点击穿透的透明屎，所有角色组成不断链的人形蜈蚣平滑追着它爬/);
   assert.match(readme, /每个被选中的特殊恶搞[^\n]*分别打分/);
   assert.match(readme, /任一特殊恶搞总分低于 90[^\n]*整体不通过/);
   assert.match(readme, /特殊恶搞人工搞笑分同时不得低于 90/);

@@ -1,6 +1,6 @@
 # Love Roommate Desktop Pet
 
-这是由 Love Roommate Skill 生成的可编辑 Electron 桌宠项目。具体人物、模式、快捷键与恶搞排除规则以 `src/config/` 下的配置为准。
+这是由 Love Roommate Skill 生成的可编辑 Electron 桌宠项目。具体人物、本人分支、模式和快捷键以 `src/config/` 下的配置为准。
 
 ## 运行与控制
 
@@ -15,7 +15,8 @@
 - 平均总 CPU ≤ 10%，启动到全部人物窗口可见 ≤ 5 秒。
 - 内存以全部 Electron 进程的 total **private bytes** 为 fail-closed 指标，≤ 500 MB；10 分钟 soak 增长 ≤ 50 MB。
 - working set 求和仅作诊断，因为 Chromium 共享页会在多个进程中重复计数。
-- Pause CPU 必须不高于 idle 的一半，ticker updates/s 必须不高于 idle 的 25%；完整报告保存在输出根目录的 `preview/performance/windows-performance-report.json`。
+- Pause CPU 必须不高于当前审计活动阶段的一半，ticker updates/s 必须不高于该阶段的 25%。普通、Pause 和 10 分钟 soak 固定审计；蜈蚣、屎追逐、爸爸喊、爷爷喊只在当前项目启用时审计，不会临时开启用户没选的模式。
+- 完整报告保存在输出根目录的 `preview/performance/windows-performance-report.json`，并绑定实际人物数、人物 id、阶段计划、当前代码和最终可执行文件。
 
 ## 开发验证
 
@@ -24,4 +25,4 @@ npm test
 node tools/validate-project.mjs
 ```
 
-最终分享前仍需通过 Skill 的项目验证、自检、场景截图、隐私审计、完整性能跑测和 packaged smoke。
+最终分享前仍需通过 Skill 的项目验证、自检、场景截图、一次正式打包、实际模式性能跑测、packaged smoke 和最终隐私审计。

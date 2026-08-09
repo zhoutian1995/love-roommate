@@ -10,7 +10,7 @@ import { scenarioDurationMs } from './lib/scenario-timing.mjs';
 
 const args = parseArgs(process.argv.slice(2));
 applyCodexRuntimeArgs(args);
-if (!args.project) fail('Usage: node build_project.mjs --project <project> [--source <original-photo>] [--pnpm <codex-pnpm>] [--node-modules <codex-node-modules>] [--refresh-smoke] [--skip-smoke] [--skip-scenarios] [--verify-only]');
+if (!args.project) fail('Usage: node build_project.mjs --project <project> [--source <original-photo>] [--pnpm <codex-pnpm>] [--node-modules <codex-node-modules>] [--refresh-smoke] [--refresh-performance] [--skip-smoke] [--skip-scenarios] [--verify-only] [--release-performance-gate]');
 const project = path.resolve(args.project);
 if (!fs.existsSync(path.join(project, 'package.json'))) fail(`Not a generated project: ${project}`);
 if (process.platform !== 'win32' && !(process.platform === 'darwin' && process.arch === 'arm64')) {
@@ -287,7 +287,8 @@ function verifyScenarioReport(scenario, reportPath) {
     return;
   }
   const leaders = samples.map((sample) => sample.leader).filter(Boolean);
-  if (leaders.length < 2 || Math.hypot(leaders.at(-1).x - leaders[0].x, leaders.at(-1).y - leaders[0].y) < 40) {
+  if (scenario === 'centipede'
+    && (leaders.length < 2 || Math.hypot(leaders.at(-1).x - leaders[0].x, leaders.at(-1).y - leaders[0].y) < 40)) {
     fail(`${scenario} leader did not visibly follow the simulated cursor.`);
   }
   const characterIds = config.characters.map((character) => character.id);
@@ -329,14 +330,6 @@ function verifyScenarioReport(scenario, reportPath) {
   }
   if (scenario === 'poop-chase') {
     const characterSet = new Set(characterIds);
-    const horizontalSpread = (values, description) => {
-      if (values.length !== characterIds.length || values.some((value) => !Number.isFinite(value))) {
-        fail(`${description} is missing finite geometry for every character.`);
-      }
-      if (Math.max(...values) - Math.min(...values) > 1) {
-        fail(`${description} is not horizontally aligned within one pixel.`);
-      }
-    };
     for (const sample of samples) {
       const row = (sample.pets || []).filter((pet) => characterSet.has(pet.id));
       const rowIds = new Set(row.map((pet) => pet.id));
@@ -344,7 +337,6 @@ function verifyScenarioReport(scenario, reportPath) {
         || characterIds.some((id) => !rowIds.has(id))) {
         fail('Poop chase samples must contain every character exactly once.');
       }
-      horizontalSpread(row.map((pet) => pet.y), 'Poop chase sampled queue');
     }
     if (samples.some((sample) => (sample.droppings || []).length !== 1)) fail('Poop relay must keep exactly one dropping in every sampled frame.');
     const sources = new Set(samples.flatMap((sample) => (sample.droppings || []).map((dropping) => dropping.sourceId)).filter(Boolean));
@@ -353,6 +345,23 @@ function verifyScenarioReport(scenario, reportPath) {
       fail('Poop chase must keep the selected self as the only persistent poop source.');
     }
     const expectedTargets = config.characters.map((character) => character.id).filter((id) => id !== expectedSource);
+    const fixedSamples = samples.filter((sample) => sample.formationActive === false);
+    if (fixedSamples.length < 2) fail('Poop chase evidence is missing the completed fixed formation samples.');
+    const fixedLeaders = fixedSamples.map((sample) => sample.leader).filter(Boolean);
+    const leaderOrigin = fixedLeaders[0];
+    if (!leaderOrigin || fixedLeaders.some((leader) => (
+      !Number.isFinite(leader.x) || !Number.isFinite(leader.y)
+      || Math.hypot(leader.x - leaderOrigin.x, leader.y - leaderOrigin.y) > 2
+    ))) {
+      fail('Selected-self poop chase moved with passive cursor input after the formation was fixed.');
+    }
+    for (const sample of fixedSamples) {
+      const contact = sample.selfPoopContact;
+      if (!contact || contact.sourceId !== expectedSource || contact.firstFollowerId !== expectedTargets[0]
+        || !Number.isFinite(contact.distance) || contact.distance > 32) {
+        fail('Selected-self rear is detached from the first follower head in the fixed poop-chase formation.');
+      }
+    }
     const targets = new Set(samples.flatMap((sample) => (sample.droppings || []).map((dropping) => dropping.targetId)).filter(Boolean));
     if (expectedTargets.some((id) => !targets.has(id))) fail('Poop chase did not let every other character eat from the selected self.');
     if (samples.some((sample) => (sample.droppings || []).some((dropping) => dropping.cursorControlled))) {
@@ -375,12 +384,17 @@ function verifyScenarioReport(scenario, reportPath) {
     const activeCapture = captures.find((capture) => capture.label === 'active');
     if (!activeCapture) fail('Poop chase evidence is missing the scheduled active capture.');
     requireFullComposition(activeCapture, 'Poop chase active capture');
-    for (const capture of captures) {
-      const rowFrames = characterIds.map((id) => (capture.frames || []).find((frame) => frame.id === id));
-      horizontalSpread(
-        rowFrames.map((frame) => frame?.bounds?.y),
-        `Poop chase capture ${capture.label || 'unlabeled'} queue`
-      );
+    const dropping = (activeCapture.droppings || [])[0];
+    if (!dropping || dropping.visible === false) fail('Poop chase active capture is missing the visible dropping window.');
+    if (!Number.isFinite(dropping.alphaCoverage) || dropping.alphaCoverage <= 0.02 || dropping.alphaCoverage >= 0.85) {
+      fail('Poop chase dropping alpha coverage is empty or an opaque rectangle.');
+    }
+    if (!Number.isFinite(dropping.transparentCornerRatio) || dropping.transparentCornerRatio < 0.9) {
+      fail('Poop chase dropping corners are not transparent.');
+    }
+    if (!Number.isFinite(dropping.desktopForegroundRatio) || dropping.desktopForegroundRatio < 0.005
+      || !Number.isFinite(dropping.desktopMatchRatio) || dropping.desktopMatchRatio < 0.1) {
+      fail('Poop chase dropping is missing or mismatched in the desktop compositor.');
     }
   }
 }
@@ -419,6 +433,7 @@ const selfCheckScript = path.join(skillRoot, 'scripts', 'self_check_project.mjs'
 const privacyScript = path.join(skillRoot, 'scripts', 'audit_output_privacy.mjs');
 const performanceScript = path.join(skillRoot, 'scripts', 'validate_performance_report.mjs');
 const performanceReleaseScript = path.join(skillRoot, 'scripts', 'validate_performance_release.mjs');
+const performanceRunnerScript = path.join(skillRoot, 'scripts', 'run_performance_audit.mjs');
 const windowsPerformanceReport = path.join(preview, 'performance', 'windows-performance-report.json');
 const sourceArgs = typeof args.source === 'string' ? ['--source', path.resolve(args.source)] : [];
 if (!runNode(validateScript, ['--project', project, ...sourceArgs, ...nodeArgs])) fail('Project validation failed.');
@@ -462,6 +477,31 @@ function validatePerformanceCandidate(artifact) {
   ])) {
     fail('Performance report validation failed. Run the packaged Windows performance audit and keep a fresh passing preview/performance/windows-performance-report.json.');
   }
+}
+
+function performanceCandidateIsValid(artifact) {
+  if (!fs.existsSync(windowsPerformanceReport)) return false;
+  const result = spawnSync(process.execPath, [performanceScript,
+    '--project', project,
+    '--report', windowsPerformanceReport,
+    '--executable', path.join(artifact, `${safeName}.exe`),
+    '--packaged-root', path.join(artifact, 'resources', 'app')
+  ], { cwd: project, stdio: 'ignore', shell: false, env: process.env });
+  return result.status === 0;
+}
+
+function runPerformanceAuditCandidate(artifact) {
+  if (!runNode(performanceRunnerScript, [
+    '--project', project,
+    '--executable', path.join(artifact, `${safeName}.exe`),
+    '--report', windowsPerformanceReport,
+    '--measure-only'
+  ])) fail('The packaged Windows performance audit failed. Diagnostic evidence was preserved under preview/performance/.');
+}
+
+function ensurePerformanceCandidate(artifact) {
+  if (!args['refresh-performance'] && performanceCandidateIsValid(artifact)) return;
+  runPerformanceAuditCandidate(artifact);
 }
 if (!runNode('--test', [
   'tests/behavior-engine.test.mjs',
@@ -523,38 +563,17 @@ if (!args['skip-scenarios']) {
 if (!runNode(selfCheckScript, ['--project', project, '--preview', preview, '--runtime', runtime, ...nodeArgs])) {
   fail('Runtime review is incomplete. Inspect runtime-window.png and scenario captures, complete self-check-review.json, then rerun this command without --refresh-smoke.');
 }
-if (!runNode(privacyScript, ['--root', outputRoot, ...sourceArgs])) {
-  fail('Output privacy audit failed. Remove host paths, unlisted raster files, or copied source photos before packaging.');
-}
-if (process.platform === 'win32') {
-  packageStagedCandidate();
-  validatePerformanceCandidate(stagedPackagedArtifact);
-}
-if (process.platform === 'win32' && args['release-performance-gate']) {
-  if (config.characters.length !== 8) fail('The release performance gate must run from the final eight-window candidate project.');
-  const fiveArgs = ['five-performance-project', 'five-performance-report', 'five-performance-executable', 'five-performance-packaged-root'];
-  if (fiveArgs.some((name) => typeof args[name] !== 'string' || !args[name])) {
-    fail('The release performance gate requires the five-window project, report, executable, and packaged root.');
-  }
-  if (!runNode(performanceReleaseScript, [
-    '--five-project', path.resolve(args['five-performance-project']),
-    '--five-report', path.resolve(args['five-performance-report']),
-    '--five-executable', path.resolve(args['five-performance-executable']),
-    '--five-packaged-root', path.resolve(args['five-performance-packaged-root']),
-    '--eight-project', project,
-    '--eight-report', windowsPerformanceReport,
-    '--eight-executable', path.join(stagedPackagedArtifact, `${safeName}.exe`),
-    '--eight-packaged-root', path.join(stagedPackagedArtifact, 'resources', 'app')
-  ])) fail('The combined five-window plus eight-window packaged performance release gate failed.');
-}
-
 if (args['verify-only']) {
+  if (!runNode(privacyScript, ['--root', outputRoot, ...sourceArgs])) {
+    fail('Output privacy audit failed. Remove host paths, unlisted raster files, or copied source photos before packaging.');
+  }
   fs.rmSync(stage, { recursive: true, force: true });
   console.log(JSON.stringify({ project: 'project', preview: 'preview', verified: true, packaged: false, platform: `${process.platform}/${process.arch}` }, null, 2));
   process.exit(0);
 }
 
 packageStagedCandidate();
+if (process.platform === 'win32') ensurePerformanceCandidate(stagedPackagedArtifact);
 const dist = stagedDist;
 const platformFolder = process.platform === 'win32' ? 'windows' : 'macos';
 const release = path.join(outputRoot, 'release', platformFolder);
@@ -609,7 +628,6 @@ const packagedExecutable = process.platform === 'win32'
   ? path.join(packagedArtifact, `${safeName}.exe`)
   : path.join(packagedArtifact, 'Contents', 'MacOS', safeName);
 if (!fs.existsSync(packagedExecutable)) fail(`Packaged executable is missing: ${portableRelative(outputRoot, packagedExecutable)}`);
-if (process.platform === 'win32') validatePerformanceCandidate(packagedArtifact);
 const packagedSmoke = path.join(preview, `${platformFolder}-packaged-smoke.png`);
 const packagedSmokeSecond = path.join(preview, `${platformFolder}-packaged-smoke-2.png`);
 const packagedPaused = path.join(preview, `${platformFolder}-packaged-paused.png`);
@@ -625,7 +643,16 @@ runElectron(packagedExecutable, packagedArtifact, {
 });
 const packagedEvidenceFiles = [packagedSmoke, packagedSmokeSecond, packagedPaused, packagedSmokeTechnical, packagedEvidenceManifest];
 if (packagedEvidenceFiles.some((file) => !fs.existsSync(file))) fail(`Packaged runtime evidence is incomplete under: ${portableRelative(outputRoot, preview)}`);
-if (process.platform === 'win32') validatePerformanceCandidate(packagedArtifact);
+if (process.platform === 'win32' && args['release-performance-gate']) {
+  if (!runNode(performanceReleaseScript, [
+    '--project', project,
+    '--report', windowsPerformanceReport,
+    '--executable', path.join(packagedArtifact, `${safeName}.exe`),
+    '--packaged-root', path.join(packagedArtifact, 'resources', 'app')
+  ])) fail(`The current-project packaged performance release gate failed for ${config.characters.length} configured pet windows.`);
+} else if (process.platform === 'win32') {
+  validatePerformanceCandidate(packagedArtifact);
+}
 if (!runNode(privacyScript, ['--root', outputRoot, ...sourceArgs])) {
   fail('Post-package privacy audit failed. Remove host paths, unlisted raster files, copied source photos, or unsanitized error logs.');
 }

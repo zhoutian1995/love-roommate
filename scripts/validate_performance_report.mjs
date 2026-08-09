@@ -87,6 +87,8 @@ for (const [label, file] of [
 
 let report = null;
 let config = null;
+let behaviors = null;
+let expectedPhasePlan = null;
 let expectedFingerprint = null;
 let packagedFingerprint = null;
 let expectedCandidateFingerprint = null;
@@ -97,6 +99,8 @@ if (!errors.length) {
   try {
     report = readJson(reportPath);
     config = readJson(path.join(project, 'src', 'config', 'pet.config.json'));
+    behaviors = readJson(path.join(project, 'src', 'config', 'behaviors.json'));
+    expectedPhasePlan = audit.performancePhasePlan(behaviors);
     expectedFingerprint = audit.runtimeFingerprintForProject(project);
     packagedFingerprint = audit.runtimeFingerprintForProject(packagedRoot);
     expectedCandidateFingerprint = audit.candidateFingerprintForProject(project);
@@ -115,7 +119,7 @@ function containsPrivatePath(value) {
   return false;
 }
 
-if (report && config && expectedFingerprint && packagedFingerprint && expectedCandidateFingerprint && packagedCandidateFingerprint && buildMetadata && artifactFingerprintSha256) {
+if (report && config && behaviors && expectedPhasePlan && expectedFingerprint && packagedFingerprint && expectedCandidateFingerprint && packagedCandidateFingerprint && buildMetadata && artifactFingerprintSha256) {
   if (report.schemaVersion !== audit.PERFORMANCE_REPORT_SCHEMA_VERSION) errors.push(`Performance report schemaVersion must be ${audit.PERFORMANCE_REPORT_SCHEMA_VERSION}.`);
   if (report.fingerprintSchemaVersion !== audit.PERFORMANCE_FINGERPRINT_SCHEMA_VERSION) errors.push(`Performance fingerprint schemaVersion must be ${audit.PERFORMANCE_FINGERPRINT_SCHEMA_VERSION}.`);
   if (report.status !== 'pass' || report.evaluation?.pass !== true || (report.evaluation?.violations || []).length) errors.push('Performance report status/evaluation is not passing.');
@@ -155,13 +159,15 @@ if (report && config && expectedFingerprint && packagedFingerprint && expectedCa
     errors.push('Performance report generation time is outside the runner interval.');
   }
   const minimumDurations = { idle: 60000, centipede: 60000, 'poop-chase': 60000, 'dad-shout': 1000, 'grandpa-shout': 1000, soak: 600000, pause: 30000 };
-  for (const [name, minimum] of Object.entries(minimumDurations)) {
+  for (const name of expectedPhasePlan.requiredPhases) {
+    const minimum = minimumDurations[name];
     const actual = report.phases?.[name]?.durationMs;
     if (!Number.isFinite(actual) || actual < minimum) errors.push(`Performance phase ${name} must run for at least ${minimum}ms.`);
   }
   const evaluation = audit.evaluatePerformanceReport(report, audit.DEFAULT_PERFORMANCE_THRESHOLDS, {
     expectedRuntimeFingerprint: expectedFingerprint,
-    expectedCandidateFingerprint
+    expectedCandidateFingerprint,
+    expectedPhasePlan
   });
   if (!evaluation.pass) for (const violation of evaluation.violations) errors.push(`Performance violation ${violation.code}: ${violation.message}`);
 }

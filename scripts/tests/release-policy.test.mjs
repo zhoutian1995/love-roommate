@@ -302,12 +302,16 @@ test('skill gives ordinary users branch-aware mode copy and the complete deliver
   for (const text of [skill, readme]) {
     assert.match(text, /没回答本人是谁[^\n]*不等于[^\n]*本人不在/);
     assert.match(text, /明确回复[^\n]*不在/);
-    assert.match(text, /普通桌宠[^\n]*自由活动/);
+    assert.match(text, /普通桌宠[^\n]*本人[^\n]*站立[^\n]*其他[^\n]*(?:自由活动|自由爬行)/);
     assert.match(text, /集体跪喊[^\n]*爸爸[^\n]*爷爷/);
-    assert.match(text, /屎追逐[^\n]*本人[^\n]*持续拉[^\n]*全员[^\n]*追吃/);
+    assert.match(text, /屎追逐[^\n]*有本人/);
+    assert.match(text, /普通移动鼠标[^\n]*不影响/);
+    assert.match(text, /屁股[^\n]*首位非本人[^\n]*头/);
+    assert.match(text, /拖拽本人[^\n]*整队/);
     assert.match(text, /屎追逐[^\n]*鼠标[^\n]*屎[^\n]*人形蜈蚣/);
     assert.match(text, /上传照片[^\n]*(?:→|->)[^\n]*授权[^\n]*(?:→|->)[^\n]*本人[^\n]*(?:→|->)[^\n]*模式[^\n]*(?:→|->)[^\n]*最终确认/);
-    assert.match(text, /身份确认[^\n]*(?:→|->)[^\n]*动作确认[^\n]*(?:→|->)[^\n]*逐模式搞笑评分[^\n]*(?:→|->)[^\n]*构建与真实运行验收/);
+    assert.match(text, /身份确认[^\n]*(?:→|->)[^\n]*动作与透明边缘确认/);
+    assert.match(text, /逐模式搞笑评分[^\n]*构建[^\n]*真实运行验收[^\n]*Skill[^\n]*自动完成/);
   }
 
   assert.match(skill, /用户可以一次说完/);
@@ -340,8 +344,61 @@ test('public mode contract adapts kneeling and poop chase to whether self is pre
     assert.match(text, /鼠标[^\n]*(?:控制|跟随)[^\n]*屎/);
     assert.match(text, /点击穿透/);
     assert.match(text, /人形蜈蚣[^\n]*追/);
-    assert.match(text, /本人[^\n]*(?:持续拉|负责拉)[^\n]*(?:其他|其余)[^\n]*(?:全部|全员)[^\n]*(?:追吃|追着吃)/);
+    assert.match(text, /本人[^\n]*屁股[^\n]*首位非本人[^\n]*头[^\n]*到位[^\n]*(?:追吃|接力)/);
   }
+});
+
+test('self-present poop chase is fixed, draggable as one formation, and never follows passive mouse movement', () => {
+  const skill = fs.readFileSync(path.join(skillRoot, 'SKILL.md'), 'utf8');
+  const readme = fs.readFileSync(path.join(skillRoot, 'README.md'), 'utf8');
+  const runtime = fs.readFileSync(path.join(skillRoot, 'references', 'runtime-config.md'), 'utf8');
+
+  for (const text of [skill, readme, runtime]) {
+    assert.match(text, /有本人[^\r\n]*(?:普通移动鼠标|鼠标移动)[^\r\n]*(?:不影响|不跟随|不会移动)/);
+    assert.match(text, /拖拽本人[^\r\n]*(?:整队|整个队形|全队)[^\r\n]*(?:移动|重新定位)/);
+    assert.match(text, /(?:屁股[^\r\n]*(?:首位|第一个)[^\r\n]*(?:非本人|追吃者|跟随者)[^\r\n]*头|(?:首位|第一个)[^\r\n]*(?:非本人|追吃者|跟随者)[^\r\n]*头[^\r\n]*(?:屁股|拉屎|对准))/);
+  }
+});
+
+test('visual generation derives only the actions required by the selected mode and role', () => {
+  const visual = fs.readFileSync(path.join(skillRoot, 'references', 'visual-generation.md'), 'utf8');
+  const workflow = fs.readFileSync(path.join(skillRoot, 'references', 'workflow-commands.md'), 'utf8');
+
+  assert.doesNotMatch(visual, /每个人必须具备以下动作/);
+  assert.doesNotMatch(workflow, /每个人的动作清单为/);
+  for (const text of [visual, workflow]) {
+    assert.match(text, /action-contract\.mjs|deriveActionContract/);
+    assert.match(text, /只生成[^\r\n]*(?:当前模式|实际角色|契约)[^\r\n]*(?:需要|要求)/);
+  }
+});
+
+test('poop effect windows use an explicit fully transparent native background', () => {
+  const main = fs.readFileSync(path.join(skillRoot, 'assets', 'electron-template', 'src', 'main.js'), 'utf8');
+  const effectCss = fs.readFileSync(path.join(skillRoot, 'assets', 'electron-template', 'src', 'renderer', 'effect.css'), 'utf8');
+  const poopSvg = fs.readFileSync(path.join(skillRoot, 'assets', 'electron-template', 'src', 'assets', 'effects', 'poop.svg'), 'utf8');
+
+  const effectWindow = main.match(/function createEffectWindow[\s\S]*?return win;\n}/)?.[0] || '';
+  assert.match(effectWindow, /transparent:\s*true/);
+  assert.match(effectWindow, /backgroundColor:\s*['"]#00000000['"]/i);
+  assert.match(effectCss, /background:\s*transparent/);
+  assert.doesNotMatch(poopSvg, /<(?:rect|image)[^>]*(?:fill|href)=['"](?:#?fff(?:fff)?|white|data:)/i);
+});
+
+test('public and runtime contracts keep the selected self off crawl actions at all times', () => {
+  const skill = fs.readFileSync(path.join(skillRoot, 'SKILL.md'), 'utf8');
+  const readme = fs.readFileSync(path.join(skillRoot, 'README.md'), 'utf8');
+  const runtime = fs.readFileSync(path.join(skillRoot, 'references', 'runtime-config.md'), 'utf8');
+  const selfCheck = fs.readFileSync(path.join(skillRoot, 'references', 'self-check.md'), 'utf8');
+  const platform = fs.readFileSync(path.join(skillRoot, 'references', 'platform-build.md'), 'utf8');
+  const interfaceYaml = fs.readFileSync(path.join(skillRoot, 'agents', 'openai.yaml'), 'utf8');
+
+  for (const text of [skill, readme, runtime]) {
+    assert.match(text, /本人任何时候都不爬/);
+    assert.match(text, /普通桌宠[^\n]*本人[^\n]*(?:站立|待机)[^\n]*(?:其他|其余)[^\n]*爬/);
+  }
+  assert.match(selfCheck, /普通与暂停[^\n]*本人[^\n]*站立待机[^\n]*任何时候都不爬/);
+  assert.match(platform, /selected self never crawls/i);
+  assert.match(interfaceYaml, /本人任何时候都不爬/);
 });
 
 test('one-person photo with self clearly skips both impossible prank modes', () => {
@@ -360,10 +417,11 @@ test('one-person photo without self keeps group shout and cursor-poop chase avai
   assert.match(readme, /一人照片[^\n]*本人不在[^\n]*全员跪喊[^\n]*鼠标屎追逐[^\n]*仍然可用/);
 });
 
-test('ordinary user flow separates identity and action approval before humor optimization and runtime acceptance', () => {
+test('ordinary user flow exposes two approvals and automates humor optimization and runtime acceptance', () => {
   const readme = fs.readFileSync(path.join(skillRoot, 'README.md'), 'utf8');
 
-  assert.match(readme, /身份确认[\s\S]*动作确认[\s\S]*逐(?:模式|场景)搞笑评分[\s\S]*构建与真实运行验收/);
+  assert.match(readme, /身份确认[^\n]*(?:→|->)[^\n]*动作与透明边缘确认/);
+  assert.match(readme, /逐模式搞笑评分[^\n]*构建[^\n]*真实运行验收[^\n]*Skill[^\n]*自动完成/);
   assert.match(readme, /低于 ?90[\s\S]*优化[\s\S]*复评/);
 });
 
@@ -429,6 +487,22 @@ test('manual humor gate records all six weighted dimensions and rejects special 
   assert.match(implementation, /releaseEligible:\s*true/);
 });
 
+test('documentation map separates public contract, implementation references, and release evidence', () => {
+  const docsIndex = fs.readFileSync(path.join(skillRoot, 'docs', 'README.md'), 'utf8');
+  const checklist = fs.readFileSync(path.join(skillRoot, 'docs', '发布检查清单.md'), 'utf8');
+  const evidence = fs.readFileSync(path.join(skillRoot, 'docs', 'release-evidence-template.md'), 'utf8');
+
+  assert.match(docsIndex, /SKILL\.md[\s\S]*产品行为契约/);
+  assert.match(docsIndex, /README\.md[\s\S]*用户说明/);
+  assert.match(docsIndex, /references\/[\s\S]*实现细节/);
+  assert.match(docsIndex, /发布检查清单\.md[\s\S]*发布判定/);
+  assert.match(docsIndex, /release-evidence-template\.md[\s\S]*证据记录/);
+  assert.match(checklist, /跪喊场景[^\n]*本人[^\n]*站立/);
+  assert.match(checklist, /屎追逐场景[^\n]*固定拉屎姿势/);
+  assert.match(evidence, /派生所需动作/);
+  assert.doesNotMatch(evidence, /新建项目、身份母版、全部动作/);
+});
+
 test('manual humor gate fails visually correct-but-unfunny compositions', () => {
   const skill = fs.readFileSync(path.join(skillRoot, 'SKILL.md'), 'utf8');
   const readme = fs.readFileSync(path.join(skillRoot, 'README.md'), 'utf8');
@@ -471,17 +545,19 @@ test('public performance contract is measurable and exposes real Pause and Quit 
   assert.match(skill, /run_performance_audit\.mjs/);
 });
 
-test('public contract treats five people as an example and supports random one-to-eight-person photos', () => {
+test('public contract audits the actual user input count and keeps one-to-eight-person compatibility in automated regressions', () => {
   const readme = fs.readFileSync(path.join(skillRoot, 'README.md'), 'utf8');
   const skill = fs.readFileSync(path.join(skillRoot, 'SKILL.md'), 'utf8');
 
   assert.match(readme, /任意\s*1[–-]8\s*人/);
-  assert.match(readme, /五人[^\n]*示例/);
+  assert.match(readme, /实际[^\n]*(?:人数|人物)[^\n]*(?:窗口|性能)/);
+  assert.match(skill, /实际[^\n]*(?:人数|人物)[^\n]*(?:窗口|性能)/);
+  assert.doesNotMatch(readme, /5\+8|五窗口[^\n]*八窗口|最终八窗口/);
+  assert.doesNotMatch(skill, /5\+8|五窗口[^\n]*八窗口|最终八窗口/);
   assert.match(readme, /空间不足[^\n]*多排/);
   assert.match(readme, /本人位置[^\n]*(?:不固定|任意)/);
   assert.match(skill, /one-to-eight-person photo/i);
   assert.match(skill, /multi-row/i);
-  assert.match(skill, /five-person[^\n]*example/i);
 });
 
 test('release suite directly exercises every supported one-to-eight-person shout count', () => {

@@ -29,6 +29,7 @@ const {
   evaluatePerformanceReport,
   nextTickerSchedule,
   nextTickerDelay,
+  performancePhasePlan,
   performancePhaseWaitMs,
   petRenderKey,
   runtimeFingerprintForProject,
@@ -347,6 +348,7 @@ function createEffectWindow(asset, size) {
     height: size,
     frame: false,
     transparent: true,
+    backgroundColor: '#00000000',
     resizable: false,
     show: false,
     skipTaskbar: true,
@@ -822,9 +824,25 @@ function recordScenarioSample(snapshot, cursor) {
   if (elapsed - scenarioTest.lastSampleAt < 0.1) return;
   scenarioTest.lastSampleAt = elapsed;
   const leader = snapshot.pets.find((pet) => pet.id === scenarioTest.leaderId);
+  let selfPoopContact = null;
+  if (scenarioTest.scenario === 'poop-chase' && config.selection?.userCharacterId) {
+    const participants = engine.poopChaseParticipants();
+    if (participants.leader && participants.followers[0]) {
+      const rear = engine.anchorPoint(participants.leader, 'rear');
+      const head = engine.anchorPoint(participants.followers[0], 'head');
+      selfPoopContact = {
+        sourceId: participants.leader.id,
+        firstFollowerId: participants.followers[0].id,
+        rear: { x: Number(rear.x.toFixed(2)), y: Number(rear.y.toFixed(2)) },
+        head: { x: Number(head.x.toFixed(2)), y: Number(head.y.toFixed(2)) },
+        distance: Number(Math.hypot(rear.x - head.x, rear.y - head.y).toFixed(2))
+      };
+    }
+  }
   scenarioTest.samples.push({
     elapsed: Number(elapsed.toFixed(3)),
     phase: snapshot.shoutPhase || snapshot.mode,
+    formationActive: Boolean(engine.formationTransition),
     cursor: { x: Math.round(cursor.x), y: Math.round(cursor.y) },
     leader: leader ? {
       x: Number(leader.x.toFixed(2)),
@@ -847,12 +865,14 @@ function recordScenarioSample(snapshot, cursor) {
       frame: Number(pet.frame.toFixed(2)),
       phrase: pet.phrase
     })),
+    selfPoopContact,
     droppings: snapshot.droppings.map((dropping) => ({
       id: dropping.id,
       sourceId: dropping.sourceId,
       targetId: dropping.targetId,
       x: Number(dropping.x.toFixed(2)),
       y: Number(dropping.y.toFixed(2)),
+      cursorControlled: Boolean(dropping.cursorControlled),
       approachedTarget: dropping.approachedTarget,
       eatenBy: dropping.eatenBy
     })),
@@ -985,6 +1005,31 @@ function compositeScenarioImages(items, workArea) {
     }
   }
   return nativeImage.createFromBitmap(bitmap, { width, height, scaleFactor: 1 }).toPNG();
+}
+
+function effectTransparencyStats(image) {
+  const size = image.getSize();
+  const bitmap = image.toBitmap();
+  const pixelCount = Math.max(1, size.width * size.height);
+  const cornerDepth = Math.max(1, Math.floor(Math.min(size.width, size.height) * 0.2));
+  let visiblePixels = 0;
+  let transparentCornerPixels = 0;
+  let cornerPixels = 0;
+  for (let y = 0; y < size.height; y += 1) {
+    for (let x = 0; x < size.width; x += 1) {
+      const alpha = bitmap[(y * size.width + x) * 4 + 3];
+      if (alpha > 12) visiblePixels += 1;
+      const inCorner = (x < cornerDepth || x >= size.width - cornerDepth)
+        && (y < cornerDepth || y >= size.height - cornerDepth);
+      if (!inCorner) continue;
+      cornerPixels += 1;
+      if (alpha <= 12) transparentCornerPixels += 1;
+    }
+  }
+  return {
+    alphaCoverage: Number((visiblePixels / pixelCount).toFixed(6)),
+    transparentCornerRatio: Number((transparentCornerPixels / Math.max(1, cornerPixels)).toFixed(6))
+  };
 }
 
 async function capturePetWindowComposition(workArea) {
@@ -1177,7 +1222,8 @@ async function captureScenarioWindows(label = null, expectedPhase = null, eviden
       id,
       file: path.relative(outputDir, fullPath).split(path.sep).join('/'),
       bounds,
-      visible: win.isVisible()
+      visible: win.isVisible(),
+      ...effectTransparencyStats(image)
     };
     droppings.push(dropping);
     droppingImages.push({ dropping, image, bounds });
@@ -1193,7 +1239,8 @@ async function captureScenarioWindows(label = null, expectedPhase = null, eviden
       role: 'cursor-poop',
       file: path.relative(outputDir, fullPath).split(path.sep).join('/'),
       bounds,
-      visible: cursorPoopWindow.isVisible()
+      visible: cursorPoopWindow.isVisible(),
+      ...effectTransparencyStats(image)
     };
     effects.push(effect);
     effectImages.push({ effect, image, bounds });
@@ -1249,6 +1296,21 @@ async function captureScenarioWindows(label = null, expectedPhase = null, eviden
         scenarioTest.workArea
       ).toFixed(4));
       item.frame.desktopMatchRatio = Number(desktopPixelMatchRatio(
+        item.image,
+        item.bounds,
+        desktopImage,
+        scenarioTest.workArea
+      ).toFixed(4));
+    }
+    for (const item of droppingImages) {
+      item.dropping.desktopForegroundRatio = Number(desktopForegroundRatio(
+        item.bounds,
+        desktopImage,
+        surfaceImage,
+        validationWindow.getBounds(),
+        scenarioTest.workArea
+      ).toFixed(4));
+      item.dropping.desktopMatchRatio = Number(desktopPixelMatchRatio(
         item.image,
         item.bounds,
         desktopImage,
@@ -1472,6 +1534,7 @@ function performanceReportBase(status) {
     expectedWindowCount: config.characters.length,
     expectedPetIds: config.characters.map(({ id }) => id),
     windowCount: presentedPetIds.size,
+    phasePlan: performancePhasePlan(behaviors),
     phases: performanceAudit.phases,
     processLifecycle: summarizeProcessLifecycle(performanceAudit.phases)
   };
@@ -1504,20 +1567,13 @@ async function runTimedPerformancePhase(name, durationMs, enter) {
   performanceAudit.cursorMode = null;
 }
 
-async function runEnabledPerformancePhase(name, behaviorKey, durationMs, enter) {
+async function runConfiguredPerformancePhase(name, behaviorKey, durationMs, enter) {
   const settings = behaviors[behaviorKey];
   if (!settings) throw new Error(`Missing performance behavior settings: ${behaviorKey}`);
-  const wasEnabled = settings.enabled;
-  settings.enabled = true;
-  try {
-    await runTimedPerformancePhase(name, durationMs, enter);
-  } catch (error) {
-    settings.enabled = wasEnabled;
-    throw error;
-  }
+  if (!settings.enabled) throw new Error(`Performance phase ${name} is not enabled by the current user project.`);
+  await runTimedPerformancePhase(name, durationMs, enter);
   return () => {
     stopSpecialModeForPerformance();
-    settings.enabled = wasEnabled;
   };
 }
 
@@ -1540,18 +1596,23 @@ async function runPerformanceAudit() {
     engine.nextDadAt = Number.POSITIVE_INFINITY;
     if (engine.paused) engine.togglePause();
     stopSpecialModeForPerformance();
+    const phasePlan = performancePhasePlan(behaviors);
 
     await runTimedPerformancePhase('idle', performanceDuration('PET_PERF_IDLE_MS', 60000), null);
     stopSpecialModeForPerformance();
 
-    const finishCentipedePerformance = await runEnabledPerformancePhase('centipede', 'centipede', performanceDuration('PET_PERF_CENTIPEDE_MS', 60000), () => {
-      engine.toggleCentipede(performanceCenterCursor());
-    });
-    finishCentipedePerformance();
-
-    const finishPoopChasePerformance = await runEnabledPerformancePhase('poop-chase', 'poopChase', performanceDuration('PET_PERF_POOP_CHASE_MS', 60000), () => {
-      engine.togglePoopChase(performanceCenterCursor());
-    });
+    let finishActivePerformance = null;
+    if (phasePlan.requiredPhases.includes('centipede')) {
+      finishActivePerformance = await runConfiguredPerformancePhase('centipede', 'centipede', performanceDuration('PET_PERF_CENTIPEDE_MS', 60000), () => {
+        engine.toggleCentipede(performanceCenterCursor());
+      });
+    }
+    if (phasePlan.requiredPhases.includes('poop-chase')) {
+      if (finishActivePerformance) finishActivePerformance();
+      finishActivePerformance = await runConfiguredPerformancePhase('poop-chase', 'poopChase', performanceDuration('PET_PERF_POOP_CHASE_MS', 60000), () => {
+        engine.togglePoopChase(performanceCenterCursor());
+      });
+    }
 
     const pauseContext = {
       modeBeforePause: engine.mode,
@@ -1567,22 +1628,24 @@ async function runPerformanceAudit() {
     endPerformancePhase();
     pauseContext.stateFingerprintAfter = performanceStateFingerprint();
     if (engine.paused) togglePause();
-    finishPoopChasePerformance();
+    if (finishActivePerformance) finishActivePerformance();
 
-    await runShoutPerformancePhase('dad-shout', () => engine.callDad());
-    await runShoutPerformancePhase('grandpa-shout', () => engine.callGrandpa());
+    if (phasePlan.requiredPhases.includes('dad-shout')) {
+      await runShoutPerformancePhase('dad-shout', () => engine.callDad());
+      await runShoutPerformancePhase('grandpa-shout', () => engine.callGrandpa());
+    }
 
     await runTimedPerformancePhase('soak', performanceDuration('PET_PERF_SOAK_MS', 600000), null);
 
-    const activeCpu = performanceAudit.phases['poop-chase'].cpuPercent.average;
+    const activeCpu = performanceAudit.phases[phasePlan.pauseSourcePhase].cpuPercent.average;
     const pausedCpu = performanceAudit.phases.pause.cpuPercent.average;
     const pauseRatio = activeCpu > 0 ? pausedCpu / activeCpu : null;
-    const activeTicker = performanceAudit.phases['poop-chase'].tickerUpdatesPerSecond;
+    const activeTicker = performanceAudit.phases[phasePlan.pauseSourcePhase].tickerUpdatesPerSecond;
     const pausedTicker = performanceAudit.phases.pause.tickerUpdatesPerSecond;
     const tickerRatio = activeTicker > 0 ? pausedTicker / activeTicker : null;
     const soakMemory = performanceAudit.phases.soak.memoryMb;
     const pauseComparison = {
-      activePhase: 'poop-chase',
+      activePhase: phasePlan.pauseSourcePhase,
       activeAverageCpuPercent: activeCpu,
       pausedAverageCpuPercent: pausedCpu,
       ratio: Number.isFinite(pauseRatio) ? Number(pauseRatio.toFixed(3)) : null,
@@ -1602,7 +1665,8 @@ async function runPerformanceAudit() {
     };
     const evaluation = evaluatePerformanceReport(report, DEFAULT_PERFORMANCE_THRESHOLDS, {
       expectedRuntimeFingerprint: performanceAudit.runtimeFingerprint,
-      expectedCandidateFingerprint: performanceAudit.candidateFingerprint
+      expectedCandidateFingerprint: performanceAudit.candidateFingerprint,
+      expectedPhasePlan: phasePlan
     });
     report.status = evaluation.pass ? 'pass' : 'fail';
     report.evaluation = evaluation;
@@ -1819,7 +1883,10 @@ function installIpc() {
     if (!authorized) return;
     const { id } = authorized;
     const pet = engine.pets.find((item) => item.id === id);
-    if (!pet || engine.mode === 'centipede' || engine.mode === 'poopChase') return;
+    const selectedSelfCanMovePoopFormation = engine.mode === 'poopChase'
+      && id === config.selection?.userCharacterId
+      && !engine.formationTransition;
+    if (!pet || engine.mode === 'centipede' || (engine.mode === 'poopChase' && !selectedSelfCanMovePoopFormation)) return;
     dragStates.set(id, { cursorStart: screen.getCursorScreenPoint(), petStart: { x: pet.x, y: pet.y } });
     engine.setDragging(id, true);
   });

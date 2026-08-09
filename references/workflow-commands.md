@@ -10,7 +10,7 @@
 
 用户只需依次确认授权、本人、中文模式和最终效果。禁止再询问恶搞排除者、领头人、跟随者或吃拉顺序，也不要向用户展示命令行键。中文入口映射为：`普通桌宠 -> normal`、`集体跪喊 -> group-shout`、`屎追逐 -> poop-chase`、`全部都要 -> all`。
 
-创建器根据 `--self` 自动派生屎追逐变体：非 `none` 为 `self-poop`，本人持续拉、其余全员追吃；`none` 为 `cursor-centipede`，鼠标控制点击穿透的屎、全员组成不断链的人形蜈蚣追随。跪喊同样自适应：有本人时本人站立不跪、其他全员跪喊；本人不在照片时全员跪喊，不创建站立接收者。
+创建器根据 `--self` 自动派生屎追逐变体：非 `none` 为 `self-poop`，整队只缓慢移动到安全位置一次并固定，本人保持拉屎姿势且屁股对准首位非本人的头，全部到位后其余角色才开始接力；普通鼠标移动不改变队形，只有拖拽本人会带着整队重新定位。`none` 为 `cursor-centipede`，鼠标控制点击穿透的透明屎、全员组成不断链的人形蜈蚣并以限速、加速度和死区平滑追随。跪喊同样自适应：有本人时本人站立不跪、其他全员跪喊；本人不在照片时全员跪喊，不创建站立接收者。
 
 ## 记录和处理图片
 
@@ -31,9 +31,7 @@
 
 `record_image_generation.mjs` 故意不提供 `--model`。它记录固定的 `codex-imagegen` / `gpt-image-2` / `workflow-attested` 策略并计算文件哈希。
 
-为每个必需动作重复 `action` 记录和 `process_action_sprite.mjs`。每条动作记录必须使用该人物当前已批准母版的指纹。替换失败生成时，必须同时提供 `--supersedes`、`--reason` 和递增后的 `--version`。新 V2 素材禁止使用旧式多动作 `base` / `role` 图表命令；它们仅保留给明确的旧项目恢复。
-
-每个人的动作清单为：`crawl_right_1`、`crawl_right_2`、`crawl_left_1`、`crawl_left_2`、`idle_right`、`idle_left`、`centipede_right`、`centipede_left`、`kneel_shout_1`、`kneel_shout_2`、`kneel_shout_3`、`drag`、`poop_right`、`poop_left`、`eat_right`、`eat_left`。
+先用 `scripts/lib/action-contract.mjs` 的 `deriveActionContract` 从当前项目配置派生每个人的必需动作，再为这些动作重复 `action` 记录和 `process_action_sprite.mjs`。只生成当前模式和实际角色要求的动作；禁止默认给每个人生成全部 16 个动作。所有人只共享基础爬行、待机和拖拽动作；跪喊只属于实际参与者；有本人屎追逐中本人只增加拉屎、其他人只增加吃；本人不在时只增加蜈蚣动作。每条动作记录必须使用该人物当前已批准母版的指纹。替换失败生成时，必须同时提供 `--supersedes`、`--reason` 和递增后的 `--version`。新 V2 素材禁止使用旧式多动作 `base` / `role` 图表命令；它们仅保留给明确的旧项目恢复。
 
 ## 自动重试与本地修正
 
@@ -96,10 +94,13 @@
 ## 构建
 
 ```text
-"<codex-node>" "<skill>/scripts/build_project.mjs" --project "<输出根目录>/project" --source "<照片>" --pnpm "<codex-pnpm>" --node-modules "<codex-node-modules>" [--verify-only]
+"<codex-node>" "<skill>/scripts/build_project.mjs" --project "<输出根目录>/project" --source "<照片>" --pnpm "<codex-pnpm>" --node-modules "<codex-node-modules>" --verify-only
+"<codex-node>" "<skill>/scripts/build_project.mjs" --project "<输出根目录>/project" --source "<照片>" --pnpm "<codex-pnpm>" --node-modules "<codex-node-modules>" --release-performance-gate
 ```
 
-先运行一次以采集运行窗口和场景证据；打开图片完成审核并更新运行时审核指纹后，再次运行以打包。第二次运行会自动启动复制后的最终 `.exe` 或 `.app`，生成 `preview/<platform>-packaged-smoke.png`，并对打包输出重复执行隐私审计。
+第一条命令只采集普通、暂停和当前已启用特殊模式的运行证据，用于 Codex 完成搞笑评分与运行审核；它不会打包，也不会启动完整 Windows 性能审计。审核指纹更新后再运行第二条正式构建命令：只打包一次，Windows 下若现有性能报告与当前暂存候选完全匹配就复用，否则自动运行一次完整审计。复制到 `release/` 并完成 packaged smoke 后，脚本只执行一次最终性能发布校验和一次最终输出隐私审计。
+
+性能审计按当前 `behaviors.json` 派生阶段。普通、Pause、10 分钟 soak 固定保留；只有实际启用了对应模式，才测量 `centipede`、`poop-chase`、`dad-shout`、`grandpa-shout`。禁止在审计时临时把 `enabled` 改成 `true`。开发排错可手动使用 `run_performance_audit.mjs --quick`，但 quick 报告不能用于发布；只有确实需要丢弃可复用报告时才给正式构建增加 `--refresh-performance`。
 
 剩余托盘、拖拽、右键和点击穿透检查需要直接启动复制后的产物：
 

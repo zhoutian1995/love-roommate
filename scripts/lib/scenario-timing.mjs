@@ -32,7 +32,7 @@ export function scenarioDurationMs(scenario, config = {}, behaviors = {}) {
   );
   // Real desktop-compositor evidence freezes the ticker while each eating and
   // handoff frame is captured. Reserve travel plus two capture milestones per
-  // follower so the final eater is still reached on the eight-person gate.
+  // follower so the final eater is still reached at the maximum supported configured count.
   const captureAndTravelBudgetMs = 2500;
   const perFollower = visibleDelay + mouthHold + captureAndTravelBudgetMs;
   const required = initialDelay

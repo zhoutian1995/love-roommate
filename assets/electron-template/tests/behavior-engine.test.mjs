@@ -167,6 +167,44 @@ function maxPositionDelta(before, after) {
   )));
 }
 
+test('selected self stays standing in free mode while everyone else keeps crawling', () => {
+  const engine = fixture(5);
+  engine.config.selection.userCharacterId = 'person-3';
+  engine.respawn();
+
+  const self = engine.pets.find((pet) => pet.id === 'person-3');
+  const before = { x: self.x, y: self.y };
+
+  assert.match(self.action, /^idle_(?:left|right)$/);
+  assert.equal(self.vx, 0);
+  assert.equal(self.vy, 0);
+
+  for (let frame = 0; frame < 120; frame += 1) engine.update(1 / 60, { x: 400, y: 450 });
+
+  assert.deepEqual({ x: self.x, y: self.y }, before);
+  assert.match(self.action, /^idle_(?:left|right)$/);
+  assert.ok(engine.pets.filter((pet) => pet.id !== self.id).every((pet) => /^crawl_(?:left|right)$/.test(pet.action)));
+});
+
+test('selected self does not resume crawling after poop chase exits', () => {
+  const engine = poopFixture();
+  engine.config.selection.userCharacterId = 'person-3';
+  engine.config.selection.chaseVariant = 'self-poop';
+  engine.config.selection.prankExcludedCharacterIds = ['person-3'];
+
+  engine.togglePoopChase({ x: 700, y: 400 });
+  engine.update(0.25, { x: 700, y: 400 });
+  assert.match(engine.pets.find((pet) => pet.id === 'person-3').action, /^poop_/);
+
+  engine.togglePoopChase({ x: 700, y: 400 });
+  engine.update(0.5, { x: 900, y: 500 });
+
+  const self = engine.pets.find((pet) => pet.id === 'person-3');
+  assert.match(self.action, /^idle_(?:left|right)$/);
+  assert.equal(self.vx, 0);
+  assert.equal(self.vy, 0);
+});
+
 function assertBoundedCharacterFrame(engine, before, dt, label) {
   const after = positions(engine);
   const cap = engine.behaviors.motion.maxSpeed * dt + 0.05;
@@ -178,6 +216,16 @@ function assertHorizontalRow(participants, label, tolerance = 0.5) {
   const ys = participants.map((pet) => pet.y);
   const spread = Math.max(...ys) - Math.min(...ys);
   assert.ok(spread <= tolerance, `${label} is slanted by ${spread.toFixed(2)}px: ${JSON.stringify(ys)}`);
+}
+
+function assertConnectedPoopQueue(engine, participants, label, tolerance = 10) {
+  for (let index = 1; index < participants.length; index += 1) {
+    const rear = engine.anchorPoint(participants[index - 1], 'rear');
+    const targetAnchor = engine.config.selection.userCharacterId && index === 1 ? 'head' : 'mouth';
+    const connection = engine.anchorPoint(participants[index], targetAnchor);
+    const gap = Math.hypot(rear.x - connection.x, rear.y - connection.y);
+    assert.ok(gap <= tolerance, `${label} connection ${index} is detached by ${gap.toFixed(2)}px`);
+  }
 }
 
 function leaderCursor(engine, offsetX = 0, offsetY = 0) {
@@ -759,7 +807,7 @@ test('eight-person cross-display poop chase settles every full window inside the
   }
 
   assert.equal(engine.formationTransition, null, 'lower-display chase did not finish its bounded formation transition');
-  assertHorizontalRow(engine.poopChaseParticipants().participants, 'lower-display chase row');
+  assertConnectedPoopQueue(engine, engine.poopChaseParticipants().participants, 'lower-display chase queue');
   assertPetWindowsInsideDisplay(engine, 'lower');
 });
 
@@ -877,7 +925,7 @@ test('one poop advances continuously through every eater in photo order', () => 
   assert.deepEqual(contacts, expected);
 });
 
-test('poop stays continuous when the source turns as the horizontal formation completes', () => {
+test('self-poop waits for the fixed formation before creating the first dropping', () => {
   const engine = poopFixture();
   engine.config.selection.userCharacterId = 'person-3';
   engine.pets.forEach((pet, index) => Object.assign(pet, {
@@ -890,22 +938,18 @@ test('poop stays continuous when the source turns as the horizontal formation co
   const cursor = { x: 1200, y: 300 };
   engine.togglePoopChase(cursor);
   assert.equal(engine.poopChaseParticipants().leader.direction, 'right');
-  let previousDropping = { ...engine.droppings[0] };
+  assert.equal(engine.droppings.length, 0, 'poop must not appear before everyone reaches the fixed formation');
   let observedCompletion = false;
 
   for (let frame = 0; frame < 2400 && engine.formationTransition; frame += 1) {
     const wasForming = Boolean(engine.formationTransition);
     const snapshot = engine.update(1 / 60, cursor);
-    const dropping = snapshot.droppings[0];
-    if (previousDropping?.id === dropping?.id) {
-      const moved = Math.hypot(dropping.x - previousDropping.x, dropping.y - previousDropping.y);
-      assert.ok(moved <= engine.behaviors.motion.maxSpeed / 60 + 0.05, `turning source teleported poop ${moved.toFixed(2)}px`);
-    }
+    if (engine.formationTransition) assert.equal(snapshot.droppings.length, 0);
     if (wasForming && !engine.formationTransition) {
       observedCompletion = true;
       assert.equal(engine.poopChaseParticipants().leader.direction, 'right');
+      assert.equal(snapshot.droppings.length, 1);
     }
-    previousDropping = dropping ? { ...dropping } : null;
   }
 
   assert.equal(observedCompletion, true, 'fixture did not complete the left-to-right source turn');
@@ -937,7 +981,73 @@ test('poop chase makes the selected self lead and every other character follow',
   }
 });
 
-test('eight-person self-poop chase settles into one horizontal row', () => {
+test('self-present poop chase ignores passive cursor movement after the fixed formation is ready', () => {
+  const engine = poopFixture();
+  engine.config.selection.userCharacterId = 'person-3';
+  const startCursor = { x: 900, y: 320 };
+
+  engine.togglePoopChase(startCursor);
+  runUntilFormationComplete(engine, startCursor);
+  const fixed = positions(engine);
+
+  for (let frame = 0; frame < 240; frame += 1) {
+    engine.update(1 / 60, {
+      x: -250 + frame * 7,
+      y: 120 + Math.sin(frame / 8) * 240
+    });
+  }
+
+  assert.deepEqual(positions(engine), fixed, 'ordinary mouse movement must not move the selected self or the fixed queue');
+  assert.match(engine.pets.find((pet) => pet.id === 'person-3').action, /^poop_(?:left|right)$/);
+});
+
+test('self-present poop chase aligns the selected self rear with the first non-self head', () => {
+  const engine = poopFixture();
+  engine.config.selection.userCharacterId = 'person-3';
+  const cursor = { x: 900, y: 320 };
+
+  engine.togglePoopChase(cursor);
+  runUntilFormationComplete(engine, cursor);
+
+  const { leader, followers } = engine.poopChaseParticipants();
+  const rear = engine.anchorPoint(leader, 'rear');
+  const firstHead = engine.anchorPoint(followers[0], 'head');
+  const distanceToHead = Math.hypot(rear.x - firstHead.x, rear.y - firstHead.y);
+
+  assert.ok(
+    distanceToHead <= engine.behaviors.poopChase.poopSize * 0.75,
+    `selected self rear is ${distanceToHead.toFixed(2)}px away from the first follower head`
+  );
+});
+
+test('dragging the selected self repositions the complete self-poop formation and release keeps it fixed', () => {
+  const engine = poopFixture();
+  engine.config.selection.userCharacterId = 'person-3';
+  const cursor = { x: 900, y: 320 };
+
+  engine.togglePoopChase(cursor);
+  runUntilFormationComplete(engine, cursor);
+  const before = positions(engine);
+  const self = engine.pets.find((pet) => pet.id === 'person-3');
+
+  engine.setDragging(self.id, true, { x: self.x - 120, y: self.y - 70 });
+  const moved = positions(engine);
+  const selfDelta = {
+    x: moved[self.id].x - before[self.id].x,
+    y: moved[self.id].y - before[self.id].y
+  };
+  assert.ok(Math.hypot(selfDelta.x, selfDelta.y) >= 40, 'dragging self did not reposition the formation');
+  for (const id of Object.keys(before)) {
+    assert.ok(Math.abs((moved[id].x - before[id].x) - selfDelta.x) <= 0.01, `${id} did not move with selected self on X`);
+    assert.ok(Math.abs((moved[id].y - before[id].y) - selfDelta.y) <= 0.01, `${id} did not move with selected self on Y`);
+  }
+
+  engine.setDragging(self.id, false);
+  for (let frame = 0; frame < 120; frame += 1) engine.update(1 / 60, { x: -200, y: 80 });
+  assert.deepEqual(positions(engine), moved, 'the formation moved again after drag release');
+});
+
+test('eight-person self-poop chase settles into one connected fixed queue', () => {
   const engine = poopFixture(8);
   engine.config.selection.userCharacterId = 'person-6';
   engine.behaviors.poopChase.leaderId = 'person-6';
@@ -951,10 +1061,10 @@ test('eight-person self-poop chase settles into one horizontal row', () => {
 
   const { participants } = engine.poopChaseParticipants();
   assert.equal(participants.length, 8);
-  assertHorizontalRow(participants, 'eight-person self-poop row');
+  assertConnectedPoopQueue(engine, participants, 'eight-person self-poop queue');
 });
 
-test('self-poop chase keeps its horizontal row while following a diagonal cursor', () => {
+test('self-poop chase keeps its fixed queue while the passive cursor moves diagonally', () => {
   const engine = poopFixture(8);
   engine.config.selection.userCharacterId = 'person-6';
   engine.behaviors.poopChase.leaderId = 'person-6';
@@ -965,19 +1075,19 @@ test('self-poop chase keeps its horizontal row while following a diagonal cursor
 
   engine.togglePoopChase(startCursor);
   runUntilFormationComplete(engine, startCursor);
-  let previous = positions(engine);
+  const fixed = positions(engine);
 
   for (let frame = 0; frame < 240; frame += 1) {
     const cursor = { x: 1080, y: 180 + Math.sin(frame / 20) * 80 };
     engine.update(1 / 60, cursor);
-    previous = assertBoundedCharacterFrame(engine, previous, 1 / 60, `self-poop diagonal frame ${frame}`);
-    assertHorizontalRow(engine.poopChaseParticipants().participants, `self-poop diagonal frame ${frame}`);
+    assert.deepEqual(positions(engine), fixed);
+    assertConnectedPoopQueue(engine, engine.poopChaseParticipants().participants, `self-poop fixed frame ${frame}`);
     assert.equal(engine.droppings.length, 1);
     assert.equal(engine.droppings[0].sourceId, 'person-6');
   }
 });
 
-test('cursor-poop chase keeps one horizontal row behind a moving dropping', () => {
+test('cursor-poop chase keeps one connected centipede behind a moving dropping', () => {
   const engine = poopFixture(8);
   engine.config.selection.userCharacterId = null;
   const startCursor = { x: 900, y: 320 };
@@ -990,13 +1100,13 @@ test('cursor-poop chase keeps one horizontal row behind a moving dropping', () =
     const cursor = { x: 1080 - frame * 0.5, y: 220 + Math.sin(frame / 18) * 90 };
     engine.update(1 / 60, cursor);
     previous = assertBoundedCharacterFrame(engine, previous, 1 / 60, `cursor-poop moving frame ${frame}`);
-    assertHorizontalRow(engine.poopChaseParticipants().participants, `cursor-poop moving frame ${frame}`);
+    assertConnectedPoopQueue(engine, engine.poopChaseParticipants().participants, `cursor-poop moving frame ${frame}`, 14);
     assert.equal(engine.droppings.length, 1);
     assert.equal(engine.droppings[0].cursorControlled, true);
   }
 });
 
-test('active horizontal poop row respects the shared displacement cap while crossing displays', async (t) => {
+test('active self-poop queue remains fixed while passive cursor crosses displays', async (t) => {
   for (const dt of [1 / 60, 0.08, 1]) {
     await t.test(`dt=${dt}`, () => {
       const engine = crossDisplayFixture(8);
@@ -1008,21 +1118,17 @@ test('active horizontal poop row respects the shared displacement cap while cros
       const upperCursor = { x: 1700, y: -520 };
       engine.togglePoopChase(upperCursor);
       runUntilFormationComplete(engine, upperCursor);
-      const limit = engine.behaviors.motion.maxSpeed * Math.min(dt, 0.1);
-      let previous = positions(engine);
+      const fixed = positions(engine);
       for (let frame = 0; frame < 1200; frame += 1) {
         engine.update(dt, { x: 1450, y: 1200 });
-        const current = positions(engine);
-        const displacement = maxPositionDelta(previous, current);
-        assert.ok(displacement <= limit + 0.05, `active cross-display dt=${dt} frame ${frame} moved ${displacement.toFixed(2)}px beyond ${limit.toFixed(2)}px`);
-        assertHorizontalRow(engine.poopChaseParticipants().participants, `active cross-display dt=${dt} frame ${frame}`);
-        previous = current;
+        assert.deepEqual(positions(engine), fixed);
+        assertConnectedPoopQueue(engine, engine.poopChaseParticipants().participants, `active fixed dt=${dt} frame ${frame}`);
       }
     });
   }
 });
 
-test('self and cursor poop rows turn every participant together without reordering ids', async (t) => {
+test('only the no-self cursor centipede turns with the mouse without reordering ids', async (t) => {
   for (const hasUser of [true, false]) {
     await t.test(hasUser ? 'self-poop' : 'cursor-poop', () => {
       const engine = poopFixture(5);
@@ -1032,19 +1138,27 @@ test('self and cursor poop rows turn every participant together without reorderi
       runUntilFormationComplete(engine, startCursor);
       const initialIds = engine.poopChaseParticipants().participants.map((pet) => pet.id);
       const leftCursor = { x: -180, y: 320 };
-      runUntil(engine, () => engine.poopChaseParticipants().leader?.direction === 'left', leftCursor);
+      if (hasUser) {
+        for (let frame = 0; frame < 300; frame += 1) engine.update(1 / 60, leftCursor);
+      } else {
+        runUntil(engine, () => engine.poopChaseParticipants().leader?.direction === 'left', leftCursor);
+      }
       for (let frame = 0; frame < 30; frame += 1) engine.update(1 / 60, leftCursor);
 
       const { participants } = engine.poopChaseParticipants();
       assert.deepEqual(participants.map((pet) => pet.id), initialIds);
-      assertHorizontalRow(participants, `${hasUser ? 'self' : 'cursor'} left-facing row`);
-      assert.ok(participants.every((pet) => pet.direction === 'left'), 'the whole poop row must face the movement direction together');
-      assert.ok(participants.every((pet) => pet.action.endsWith('_left')), 'the whole poop row must use left-facing actions together');
+      assertConnectedPoopQueue(engine, participants, `${hasUser ? 'self' : 'cursor'} queue`, hasUser ? 14 : 28);
+      if (hasUser) {
+        assert.ok(participants.every((pet) => pet.direction === 'right'), 'the fixed self-poop queue must ignore the passive cursor');
+      } else {
+        assert.equal(participants[0].direction, 'left', 'the cursor centipede leader must turn toward the mouse');
+        assert.ok(participants.every((pet) => /^centipede_(?:left|right)$/.test(pet.action)), 'the curved cursor centipede must keep centipede actions');
+      }
     });
   }
 });
 
-test('self-present poop chase keeps one source dropping visible while the formation gathers', () => {
+test('self-present poop chase does not create a dropping until the formation is ready', () => {
   const engine = poopFixture(8);
   engine.config.selection.userCharacterId = 'person-3';
   engine.pets.forEach((pet, index) => {
@@ -1058,14 +1172,8 @@ test('self-present poop chase keeps one source dropping visible while the format
   engine.togglePoopChase(cursor);
   for (let frame = 0; frame < 60; frame += 1) {
     const snapshot = engine.update(1 / 60, cursor);
-    const source = engine.pets.find((pet) => pet.id === 'person-3');
-    const sourceRear = engine.anchorPoint(source, 'rear');
-
     assert.ok(engine.formationTransition, 'the scattered eight-person formation should still be gathering');
-    assert.equal(snapshot.droppings.length, 1);
-    assert.equal(snapshot.droppings[0].sourceId, 'person-3');
-    assert.equal(snapshot.droppings[0].targetId, 'person-1');
-    assert.ok(Math.hypot(snapshot.droppings[0].x - sourceRear.x, snapshot.droppings[0].y - sourceRear.y) <= 0.01);
+    assert.equal(snapshot.droppings.length, 0);
   }
 });
 
@@ -1155,24 +1263,18 @@ test('one-person photo without a selected self still chases the cursor-controlle
   assert.equal(engine.droppings[0].cursorControlled, true);
 });
 
-test('poop chase forms one connected queue and starts the dropping at the selected self', () => {
+test('poop chase forms one connected queue and starts the dropping between self and the first head', () => {
   const engine = poopFixture();
   engine.config.selection.userCharacterId = 'person-3';
   const cursor = leaderCursor(engine);
   engine.togglePoopChase(cursor);
   runUntilFormationComplete(engine, () => leaderCursor(engine));
   const { participants } = engine.poopChaseParticipants();
-  assertHorizontalRow(participants, 'self-poop connected queue');
-  for (let index = 1; index < participants.length; index += 1) {
-    const rear = engine.anchorPoint(participants[index - 1], 'rear');
-    const mouth = engine.anchorPoint(participants[index], 'mouth');
-    const horizontalOverlap = Math.abs(rear.x - mouth.x);
-    assert.ok(horizontalOverlap >= 3, `queue connection ${index} needs a small horizontal overlap`);
-    assert.ok(horizontalOverlap <= 8, `queue connection ${index} is detached horizontally`);
-  }
+  assertConnectedPoopQueue(engine, participants, 'self-poop connected queue');
   const sourceRear = engine.anchorPoint(participants[0], 'rear');
+  const firstHead = engine.anchorPoint(participants[1], 'head');
   const dropping = engine.droppings[0];
-  assert.ok(Math.hypot(dropping.x - sourceRear.x, dropping.y - sourceRear.y) <= 0.01);
+  assert.ok(Math.hypot(dropping.x - (sourceRear.x + firstHead.x) / 2, dropping.y - (sourceRear.y + firstHead.y) / 2) <= 0.01);
 });
 
 test('eating climax moves the dropping to visible mouth contact without covering the face', () => {
@@ -1235,7 +1337,7 @@ test('each follower eats poop from the selected self before the selected self se
   assert.equal(engine.droppings[0].sourceId, 'person-3');
 });
 
-test('selected self follows the cursor while the eating queue rotates behind it with one dropping', () => {
+test('selected self stays fixed while the eating queue rotates behind it with one dropping', () => {
   const engine = poopFixture();
   engine.config.selection.userCharacterId = 'person-3';
   engine.togglePoopChase({ x: 900, y: 320 });
@@ -1247,9 +1349,7 @@ test('selected self follows the cursor while the eating queue rotates behind it 
     assert.equal(engine.droppings.length, 1);
     assert.equal(engine.droppings[0].sourceId, 'person-3');
   }
-  const movedX = leader.x - leaderBefore.x;
-  const movedY = leader.y - leaderBefore.y;
-  assert.ok(Math.hypot(movedX, movedY) >= 40, 'relay leader must visibly follow the cursor');
+  assert.deepEqual({ x: leader.x, y: leader.y }, leaderBefore, 'relay leader must ignore passive cursor movement');
   for (const pet of engine.pets) {
     assert.ok(pet.x >= -300 && pet.x <= 1188, `${pet.id} escaped the work area horizontally`);
     assert.ok(pet.y >= 0 && pet.y <= 788, `${pet.id} escaped the work area vertically`);

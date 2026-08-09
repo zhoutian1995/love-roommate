@@ -146,15 +146,15 @@ test('scenario compositions crop to a readable all-window bounding box', () => {
   assert.match(mainSource, /const margin = 48/);
   assert.match(mainSource, /compositeScenarioImages\(compositeItems, scenarioCompositionBounds/);
 });
-test('Electron performance harness records process, memory, frame, and event-loop metrics', () => {
+test('Electron performance harness records metrics without enabling unselected modes', () => {
   assert.match(mainSource, /PET_PERFORMANCE_TEST/);
   assert.match(mainSource, /app\.getAppMetrics\(\)/);
   assert.match(mainSource, /monitorEventLoopDelay/);
   assert.match(mainSource, /runtimeFingerprintForProject/);
   assert.match(mainSource, /pauseComparison/);
-  assert.match(mainSource, /runEnabledPerformancePhase/);
-  assert.match(mainSource, /settings\.enabled = true/);
-  assert.match(mainSource, /settings\.enabled = wasEnabled/);
+  assert.match(mainSource, /runConfiguredPerformancePhase/);
+  assert.match(mainSource, /performancePhasePlan\(behaviors\)/);
+  assert.doesNotMatch(mainSource, /settings\.enabled = true/);
   assert.doesNotMatch(mainSource, /\n\+\nfunction performanceDuration/);
 });
 

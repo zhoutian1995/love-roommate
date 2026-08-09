@@ -129,7 +129,16 @@ function fixture(windowCount = 5) {
   const configPath = path.join(project, 'src', 'config', 'pet.config.json');
   const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
   config.characters = Array.from({ length: windowCount }, (_, index) => ({ id: `person-${index + 1}`, displayName: `P${index + 1}` }));
+  config.selection.mode = 'all';
+  config.selection.userCharacterId = 'person-1';
+  config.selection.chaseVariant = 'self-poop';
   fs.writeFileSync(configPath, JSON.stringify(config), 'utf8');
+  const behaviorsPath = path.join(project, 'src', 'config', 'behaviors.json');
+  const behaviors = JSON.parse(fs.readFileSync(behaviorsPath, 'utf8'));
+  behaviors.groupShout.enabled = true;
+  behaviors.centipede.enabled = false;
+  behaviors.poopChase.enabled = true;
+  fs.writeFileSync(behaviorsPath, JSON.stringify(behaviors), 'utf8');
 
   fs.cpSync(path.join(project, 'src'), path.join(packagedRoot, 'src'), { recursive: true });
   fs.mkdirSync(path.join(packagedRoot, 'tools'), { recursive: true });
@@ -143,12 +152,10 @@ function fixture(windowCount = 5) {
   }
 
   const basePids = Array.from({ length: windowCount + 3 }, (_, index) => 100 + index);
-  const centipedePids = [...basePids, 100 + basePids.length];
-  const allPids = [...centipedePids, 100 + centipedePids.length];
+  const allPids = [...basePids, 100 + basePids.length, 101 + basePids.length];
   const petIds = config.characters.map((entry) => entry.id);
   const phases = {
     idle: phase(60000, basePids, 30, petIds),
-    centipede: phase(60000, centipedePids, 30, petIds),
     'poop-chase': phase(60000, allPids, 30, petIds),
     'dad-shout': phase(9000, allPids, 30, petIds),
     'grandpa-shout': phase(9000, allPids, 30, petIds),
@@ -181,6 +188,7 @@ function fixture(windowCount = 5) {
     expectedWindowCount: windowCount,
     expectedPetIds: petIds,
     windowCount,
+    phasePlan: audit.performancePhasePlan(behaviors),
     phases,
     processLifecycle: audit.summarizeProcessLifecycle(phases),
     pauseContext: { modeBeforePause: 'poopChase', modeDuringPause: 'poopChase', visibleEffectWindows: 1, stateFingerprintBefore: 'a'.repeat(64), stateFingerprintAfter: 'a'.repeat(64) },
@@ -198,7 +206,11 @@ function fixture(windowCount = 5) {
       reportState: 'complete'
     }
   };
-  report.evaluation = audit.evaluatePerformanceReport(report, audit.DEFAULT_PERFORMANCE_THRESHOLDS, { expectedRuntimeFingerprint: runtimeFingerprint, expectedCandidateFingerprint: candidateFingerprint });
+  report.evaluation = audit.evaluatePerformanceReport(report, audit.DEFAULT_PERFORMANCE_THRESHOLDS, {
+    expectedRuntimeFingerprint: runtimeFingerprint,
+    expectedCandidateFingerprint: candidateFingerprint,
+    expectedPhasePlan: report.phasePlan
+  });
   report.status = report.evaluation.pass ? 'pass' : 'fail';
   const reportPath = path.join(root, 'windows-performance-report.json');
   fs.writeFileSync(reportPath, JSON.stringify(report), 'utf8');
@@ -209,23 +221,24 @@ function runValidator(project, reportPath, executable, packagedRoot) {
   return spawnSync(process.execPath, [validator, '--project', project, '--report', reportPath, '--executable', executable, '--packaged-root', packagedRoot], { cwd: skillRoot, encoding: 'utf8', shell: false });
 }
 
-function runReleaseValidator(five, eight) {
+function runReleaseValidator(value) {
   return spawnSync(process.execPath, [releaseValidator,
-    '--five-project', five.project, '--five-report', five.reportPath, '--five-executable', five.executable, '--five-packaged-root', five.packagedRoot,
-    '--eight-project', eight.project, '--eight-report', eight.reportPath, '--eight-executable', eight.executable, '--eight-packaged-root', eight.packagedRoot
+    '--project', value.project,
+    '--report', value.reportPath,
+    '--executable', value.executable,
+    '--packaged-root', value.packagedRoot
   ], { cwd: skillRoot, encoding: 'utf8', shell: false });
 }
 
 test('performance report validator is included in the Skill', () => assert.ok(validatorIncluded));
 
-test('five-plus-eight packaged release validator is included in the Skill', () => assert.ok(fs.existsSync(releaseValidator)));
+test('actual-project packaged release validator is included in the Skill', () => assert.ok(fs.existsSync(releaseValidator)));
 
 test('release validator is explicitly Windows x64 only', () => {
   const source = fs.readFileSync(releaseValidator, 'utf8');
   assert.match(source, /process\.platform\s*!==\s*'win32'/);
   assert.match(source, /process\.arch\s*!==\s*'x64'/);
-  assert.match(source, /five\.platform\s*!==\s*'win32'/);
-  assert.match(source, /five\.arch\s*!==\s*'x64'/);
+  assert.doesNotMatch(source, /five\.|eight\.|5\+8/);
 });
 
 test('packaged performance runner records launch, partial, exit, and total-deadline evidence before validation', () => {
@@ -237,17 +250,22 @@ test('packaged performance runner records launch, partial, exit, and total-deadl
   assert.match(source, /validate_performance_report\.mjs/);
 });
 
-test('build verification passes the measured packaged executable and runtime root to the performance validator', () => {
+test('build uses one packaging pass and one final performance authority', () => {
   const source = fs.readFileSync(path.join(skillRoot, 'scripts', 'build_project.mjs'), 'utf8');
   assert.match(source, /function packageStagedCandidate/);
-  assert.match(source, /packageStagedCandidate\(\);[\s\S]*validatePerformanceCandidate\(stagedPackagedArtifact\)/);
+  assert.match(source, /runPerformanceAuditCandidate/);
   assert.match(source, /validatePerformanceCandidate\(packagedArtifact\)/);
+  assert.equal((source.match(/validatePerformanceCandidate\(packagedArtifact\)/g) || []).length, 1);
+  const verifyOnly = source.indexOf("if (args['verify-only'])");
+  const firstPackage = source.indexOf('packageStagedCandidate();', verifyOnly);
+  assert.ok(verifyOnly >= 0 && firstPackage > verifyOnly, '--verify-only must exit before packaging starts');
   assert.match(source, /release-performance-gate/);
   assert.match(source, /validate_performance_release\.mjs/);
-  assert.match(source, /five-performance-project[\s\S]*five-performance-report[\s\S]*five-performance-executable[\s\S]*five-performance-packaged-root/);
+  assert.match(source, /runNode\(performanceReleaseScript, \[[\s\S]*'--project', project[\s\S]*'--report', windowsPerformanceReport[\s\S]*'--executable'[\s\S]*'--packaged-root'/);
+  assert.doesNotMatch(source, /five-performance|eight-performance|config\.characters\.length !== 8/);
 });
 
-test('final Windows release artifact is revalidated after packaged smoke capture', () => {
+test('final Windows release artifact is validated once after packaged smoke capture', () => {
   const source = fs.readFileSync(path.join(skillRoot, 'scripts', 'build_project.mjs'), 'utf8');
   const packagedSmokeStart = source.indexOf('runElectron(packagedExecutable, packagedArtifact');
   const packagedEvidenceComplete = source.indexOf('if (packagedEvidenceFiles.some', packagedSmokeStart);
@@ -375,34 +393,22 @@ test('validator accepts every supported one-to-eight-person window count with ex
   }
 });
 
-test('validator accepts the final eight-window Windows packaged candidate without relaxing thresholds', { skip: !available }, () => {
-  const value = fixture(8);
-  const config = JSON.parse(fs.readFileSync(path.join(value.project, 'src', 'config', 'pet.config.json'), 'utf8'));
-  assert.equal(config.characters.length, 8);
-  assert.equal(value.report.expectedWindowCount, 8);
-  assert.equal(value.report.windowCount, 8);
-  assert.deepEqual(value.report.thresholds, audit.DEFAULT_PERFORMANCE_THRESHOLDS);
-  const result = runValidator(value.project, value.reportPath, value.executable, value.packagedRoot);
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /Performance report valid/);
-});
-
-test('validator rejects an eight-window report with missing expectedWindowCount', { skip: !available }, () => {
-  const value = fixture(8);
+test('validator rejects a report missing expectedWindowCount for the actual three-person project', { skip: !available }, () => {
+  const value = fixture(3);
   delete value.report.expectedWindowCount;
   fs.writeFileSync(value.reportPath, JSON.stringify(value.report), 'utf8');
   const result = runValidator(value.project, value.reportPath, value.executable, value.packagedRoot);
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /cover all 8 configured pet windows/i);
+  assert.match(result.stderr, /cover all 3 configured pet windows/i);
 });
 
-test('validator rejects an eight-window report with the wrong expectedWindowCount', { skip: !available }, () => {
-  const value = fixture(8);
-  value.report.expectedWindowCount = 5;
+test('validator rejects a report whose window count differs from the actual three-person project', { skip: !available }, () => {
+  const value = fixture(3);
+  value.report.expectedWindowCount = 8;
   fs.writeFileSync(value.reportPath, JSON.stringify(value.report), 'utf8');
   const result = runValidator(value.project, value.reportPath, value.executable, value.packagedRoot);
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /cover all 8 configured pet windows/i);
+  assert.match(result.stderr, /cover all 3 configured pet windows/i);
 });
 
 test('validator rejects stale fingerprints and private paths', { skip: !available }, () => {
@@ -435,39 +441,38 @@ test('validator rejects reports that omit typed Electron process evidence', { sk
   assert.match(result.stderr, /process-coverage/i);
 });
 
-test('validator rejects an eight-window report when one pet is hidden in the middle of a measured phase', { skip: !available }, () => {
-  const value = fixture(8);
+test('validator rejects an actual three-person report when one pet is hidden in the middle of a measured phase', { skip: !available }, () => {
+  const value = fixture(3);
   const sample = value.report.phases['grandpa-shout'].petWindows.samples.at(-1);
-  sample.windows.find((entry) => entry.id === 'person-6').visible = false;
+  sample.windows.find((entry) => entry.id === 'person-2').visible = false;
   fs.writeFileSync(value.reportPath, JSON.stringify(value.report), 'utf8');
   const result = runValidator(value.project, value.reportPath, value.executable, value.packagedRoot);
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /pet-window-coverage/i);
 });
 
-test('release validator requires one healthy five-window and one healthy eight-window packaged report from the same code candidate', { skip: !available }, () => {
-  const five = fixture(5);
-  const eight = fixture(8);
-  const result = runReleaseValidator(five, eight);
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /5\+8 packaged performance release evidence valid/i);
+test('release validator accepts the actual user project count for every supported one-to-eight-person input', { skip: !available }, () => {
+  for (let count = 1; count <= 8; count += 1) {
+    const value = fixture(count);
+    const result = runReleaseValidator(value);
+    assert.equal(result.status, 0, `count ${count}: ${result.stderr}`);
+    assert.match(result.stdout, new RegExp(`release evidence valid for ${count} configured pet window`, 'i'));
+  }
 });
 
-test('release validator rejects five and eight reports from different code candidates', { skip: !available }, () => {
-  const five = fixture(5);
-  const eight = fixture(8);
-  fs.appendFileSync(path.join(eight.project, 'src', 'main.js'), '\ndifferent-release-candidate', 'utf8');
-  const result = runReleaseValidator(five, eight);
+test('release validator rejects a stale report from a different user-project candidate', { skip: !available }, () => {
+  const value = fixture(3);
+  fs.appendFileSync(path.join(value.project, 'src', 'main.js'), '\ndifferent-release-candidate', 'utf8');
+  const result = runReleaseValidator(value);
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /candidate fingerprint/i);
 });
 
 test('release validator rejects a report bound to the wrong packaged executable SHA', { skip: !available }, () => {
-  const five = fixture(5);
-  const eight = fixture(8);
-  eight.report.runtime.executableSha256 = '0'.repeat(64);
-  fs.writeFileSync(eight.reportPath, JSON.stringify(eight.report), 'utf8');
-  const result = runReleaseValidator(five, eight);
+  const value = fixture(3);
+  value.report.runtime.executableSha256 = '0'.repeat(64);
+  fs.writeFileSync(value.reportPath, JSON.stringify(value.report), 'utf8');
+  const result = runReleaseValidator(value);
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /executable SHA-256/i);
 });

@@ -78,7 +78,7 @@ test('runtime fingerprint covers every src byte plus Electron version and the pa
   assert.equal(audit.runtimeFingerprintForProject(packaged), electronChanged);
 });
 
-test('ticker compensates frame work and Pause is measured while a special effect mode remains active', () => {
+test('ticker compensates frame work and performance audit never force-enables an unselected mode', () => {
   assert.equal(audit.compensatedTickerDelay(false, 14), 19);
   assert.equal(audit.compensatedTickerDelay(false, 40), 0);
   assert.equal(audit.compensatedTickerDelay(true, 20), 230);
@@ -89,6 +89,8 @@ test('ticker compensates frame work and Pause is measured while a special effect
   assert.match(mainSource, /visibleEffectWindows/);
   assert.match(mainSource, /stateFingerprint/);
   assert.match(mainSource, /nextTickerSchedule/);
+  assert.match(mainSource, /performancePhasePlan\(behaviors\)/);
+  assert.doesNotMatch(mainSource, /settings\.enabled\s*=\s*true/);
   assert.match(mainSource, /togglePause\(\);\s*pauseContext\.modeDuringPause = engine\.mode;\s*await waitForPerformance\(1000\);\s*beginPerformancePhase\('pause'\)/);
 });
 

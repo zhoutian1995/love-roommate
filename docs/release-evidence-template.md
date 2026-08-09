@@ -34,7 +34,7 @@
 - 输入类型：`<授权照片 / 虚构人物>`
 - 人数及本人位置：`<1～8 人；本人编号>`
 - 与开发示范人物是否独立：`<是 / 否>`
-- 新建项目、身份母版、全部动作、record/process：`<通过 / 失败>`
+- 新建项目、身份母版、派生所需动作、record/process：`<通过 / 失败>`
 - 透明恢复路径：`<自动通过 / 本地修正通过 / 失败关闭>`
 - self-check 分数与状态：`<填写>`
 - contact sheet 与 identity review：`<通过 / 失败>`
@@ -62,9 +62,10 @@
 - 身份、完整身体、透明边缘：`<通过 / 失败>`
 - 普通桌宠 / 集体跪喊 / 屎追逐 / 全部都要：`<通过 / 失败>`
 - dad / grandpa 慢移、排队、跪拜、动作帧 0→1→2：`<通过 / 失败>`
-- 有本人：本人站立不跪、其他全员跪喊；本人持续拉、其他全员追吃：`<通过 / 失败>`
+- 有本人：本人站立不跪、其他全员跪喊；普通鼠标移动不改变固定屎追逐队形，拖拽本人带动整队，本人屁股对准首位非本人的头，全部到位后才开始接力：`<通过 / 失败>`
 - 没有指定本人：全员跪喊；鼠标控制点击穿透的屎、全员人形蜈蚣追随：`<通过 / 失败>`
-- 八人窄屏居中多排、顺序稳定、无重叠、无越界：`<通过 / 失败>`
+- 屎及其它效果窗口无白色方块、不透明角、白边，且桌面合成与透明窗口一致：`<通过 / 失败>`
+- 仓库自动化八人窄屏回归：居中多排、顺序稳定、无重叠、无越界：`<通过 / 失败>`
 - 证据索引相对路径：`<填写>`
 
 ## 搞笑程度人工门禁
@@ -84,15 +85,17 @@
 
 ## Windows 性能验收
 
-五窗口回归和最终八窗口候选必须来自同一发布版本，均须直接审计真实 packaged `.exe`，并使用完全相同的发布阈值。任一项缺失或失败都不能发布。
+只审计当前用户项目的实际人数 N（1～8）和最终 packaged `.exe`，不得另建固定五人、八人或其他人数项目替代。任一项缺失或失败都不能发布。
 
-- `validate_performance_release.mjs` 5+8 聚合校验：`<通过 / 失败>`
-- 两份报告候选代码 fingerprint 完全一致：`<是 / 否；填写 fingerprint>`
-- 所有阶段逐秒 pet window id / visible / destroyed 证据完整：`<是 / 否>`
+- `validate_performance_release.mjs` 当前项目校验：`<通过 / 失败>`
+- 报告候选代码 fingerprint 与当前项目完全一致：`<是 / 否；填写 fingerprint>`
+- `phasePlan` 与用户实际启用模式一致，未测量未选择的模式：`<是 / 否；填写阶段>`
+- 所有实际启用阶段逐秒 pet window id / visible / destroyed 证据完整：`<是 / 否>`
 
-### 五窗口 packaged 回归
+### 实际 N 窗口 packaged 候选
 
-- 配置人数 / `expectedWindowCount` / `windowCount`：`<5 / 5 / 5>`
+- 配置人数 / `expectedWindowCount` / `windowCount`：`<N / N / N>`
+- `expectedPetIds` 与项目配置顺序完全一致：`<是 / 否；填写 ids>`
 - 真实 Windows packaged full audit：`<通过 / 失败>`
 - fps / frame p95 / long pause / CPU：`<填写>`
 - private bytes 峰值 / 10 分钟增长：`<填写>`
@@ -100,19 +103,7 @@
 - `.exe` SHA-256：`<填写>`
 - 项目 runtime fingerprint / 候选代码 fingerprint：`<填写>`
 - 脱敏报告相对路径 / SHA-256：`<填写>`
-
-### 最终八窗口 packaged 候选
-
-- 配置人数 / `expectedWindowCount` / `windowCount`：`<8 / 8 / 8>`
-- 真实 Windows packaged full audit：`<通过 / 失败>`
-- 与五窗口阈值完全一致：`<是 / 否>`
-- fps / frame p95 / long pause / CPU：`<填写>`
-- private bytes 峰值 / 10 分钟增长：`<填写>`
-- Pause CPU 比例 / ticker 比例 / 启动时间：`<填写>`
-- 八窗口全程存在且未以删人、删动作或取消慢移排队换取通过：`<是 / 否>`
-- `.exe` SHA-256：`<填写>`
-- 项目 runtime fingerprint / 候选代码 fingerprint：`<填写>`
-- 脱敏报告相对路径 / SHA-256：`<填写>`
+- 全部 N 个窗口全程存在且未以删人、删动作或取消慢移排队换取通过：`<是 / 否>`
 
 ## Windows 打包
 

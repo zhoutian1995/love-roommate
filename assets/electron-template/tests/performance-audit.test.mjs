@@ -177,6 +177,39 @@ test('performance thresholds are fail-closed and match the Windows acceptance co
   });
 });
 
+test('performance phase plan audits only the modes enabled by the actual user project', { skip: !available }, () => {
+  assert.deepEqual(audit.performancePhasePlan({
+    centipede: { enabled: false },
+    poopChase: { enabled: false },
+    groupShout: { enabled: false }
+  }), {
+    requiredPhases: ['idle', 'pause', 'soak'],
+    pauseSourcePhase: 'idle',
+    pauseMode: 'free',
+    pauseRequiresEffect: false
+  });
+  assert.deepEqual(audit.performancePhasePlan({
+    centipede: { enabled: true },
+    poopChase: { enabled: false },
+    groupShout: { enabled: false }
+  }), {
+    requiredPhases: ['idle', 'centipede', 'pause', 'soak'],
+    pauseSourcePhase: 'centipede',
+    pauseMode: 'centipede',
+    pauseRequiresEffect: true
+  });
+  assert.deepEqual(audit.performancePhasePlan({
+    centipede: { enabled: false },
+    poopChase: { enabled: true },
+    groupShout: { enabled: true }
+  }), {
+    requiredPhases: ['idle', 'poop-chase', 'pause', 'dad-shout', 'grandpa-shout', 'soak'],
+    pauseSourcePhase: 'poop-chase',
+    pauseMode: 'poopChase',
+    pauseRequiresEffect: true
+  });
+});
+
 test('healthy five-window report passes every performance gate', { skip: !available }, () => {
   const report = healthyPerformanceReport(5);
 
