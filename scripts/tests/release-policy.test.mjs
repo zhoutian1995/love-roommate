@@ -348,6 +348,13 @@ test('public mode contract adapts kneeling and poop chase to whether self is pre
   }
 });
 
+test('README documents the actual no-self cursor dead zone', () => {
+  const readme = fs.readFileSync(path.join(skillRoot, 'README.md'), 'utf8');
+
+  assert.match(readme, /32\s*(?:px|像素)[^\r\n]*死区|死区[^\r\n]*32\s*(?:px|像素)/i);
+  assert.match(readme, /死区内[^\r\n]*(?:不动|不会移动|不抖动)/);
+});
+
 test('self-present poop chase is fixed, draggable as one formation, and never follows passive mouse movement', () => {
   const skill = fs.readFileSync(path.join(skillRoot, 'SKILL.md'), 'utf8');
   const readme = fs.readFileSync(path.join(skillRoot, 'README.md'), 'utf8');
