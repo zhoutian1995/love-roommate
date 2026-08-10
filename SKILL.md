@@ -60,12 +60,12 @@ Use one of these two behavior summaries in the final confirmation, adapted to th
 | --- | --- | --- |
 | 普通桌宠 | 本人站立待机、任何时候都不爬；其他人物正常在桌面爬行。 | 所有照片人物正常在桌面爬行。 |
 | 集体跪喊 | 有本人时本人始终站立不跪；其他角色全部自动排队跪下，分拍喊“爸爸”“爷爷”。屏幕放得下时单排，放不下才用不重叠多排。 | 本人不在时不虚构站立接收者；照片里所有人自动排队跪下，分拍喊“爸爸”“爷爷”。屏幕放得下时单排，放不下才用不重叠多排。 |
-| 屎追逐 | 整队只缓慢移动到安全位置一次并固定；本人是唯一拉屎者，屁股对准首位非本人的头，其他人到位后按照片编号轮流追吃。普通移动鼠标不影响任何人；拖拽本人会让整个队形重新定位，松手后固定。 | 一坨点击穿透的屎跟随真实鼠标；照片里所有人首尾连接成人形蜈蚣，限速平滑追着鼠标屎爬。 |
+| 屎追逐 | 整队只缓慢移动到安全位置一次并固定；本人是唯一拉屎者，屁股对准首位非本人的头，其他人到位后按照片编号轮流追吃。普通移动鼠标不影响任何人；拖拽本人会让整个队形重新定位，松手后固定。 | 一坨点击穿透的屎跟随真实鼠标；照片里所有人首尾连接成人形蜈蚣，用限速、加速度和死区平滑追着鼠标屎爬，鼠标在死区内的小幅移动不会让队形抖动。 |
 | 全部都要 | 同时包含本人站立待机的普通桌宠、本人站立的集体跪喊，以及本人固定拉屎姿势并对准首位非本人头部的屎追逐；本人任何时候都不爬。 | 同时包含普通桌宠、全员跪喊和鼠标屎带领的全员人形蜈蚣。 |
 
 The matrix above is the complete public behavior contract. The invariant is `本人任何时候都不爬`: in free mode the selected self remains standing/idle with zero autonomous crawl movement; group shout keeps self standing; self-aware poop chase ignores passive mouse movement and uses only the poop pose. Dragging self in that mode translates the complete fixed formation and releasing it locks the formation again. Never invent another role-selection step, never swap the self-poop source, and never exempt a photographed character from a selected prank unless that character is the explicitly selected self.
 
-有本人时，普通移动鼠标不影响任何人；整队到安全位置后固定，本人屁股对准首位非本人的头，全部人物到位后才生成屎并开始轮流追吃。拖拽本人时整个队形一起移动，松手后固定。用户明确回答本人不在时，集体跪喊必须明确表现为全员跪下喊爸爸或爷爷；不能因为没有站立接收者就取消这个模式。无本人屎追逐才由鼠标控制一坨点击穿透的屎，并让全员组成不断链的人形蜈蚣限速平滑追着它爬。
+有本人时，普通移动鼠标不影响任何人；整队到安全位置后固定，本人屁股对准首位非本人的头，全部人物到位后才生成屎并开始轮流追吃。拖拽本人时整个队形一起移动，松手后固定。用户明确回答本人不在时，集体跪喊必须明确表现为全员跪下喊爸爸或爷爷；不能因为没有站立接收者就取消这个模式。无本人屎追逐才由鼠标控制一坨点击穿透的屎，并让全员组成不断链的人形蜈蚣，用限速、加速度和死区平滑追着它爬；鼠标在死区内的小幅移动不得让队形抖动。
 
 ## Required Gates
 

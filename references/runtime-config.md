@@ -25,7 +25,7 @@
 - `hotkeys`: Electron accelerators. Failure to register a shortcut must not stop startup.
 - `randomDad.enabled`, `minDelayMs`, `maxDelayMs`: control only when the eligible-participant dad sequence begins; participant count is never random. The shipped default is `enabled: false` so startup stays non-intrusive. Dad/grandpa hotkeys and tray commands remain available when automatic triggering is disabled.
 - `groupShout.gatherSpeed`, `kneelDelayMs`, `frameDurationMs`: cap visible movement for both the standing recipient and eligible row participants, hold the completed kneeling row, then time synchronized shout frames `0 -> 1 -> 2`.
-- `centipede.enabled`, `maxSpeed`, `followStrength`, `connectionTolerance`, `flies`, and `exitShout`. The connected row keeps its fixed shape while moving as one unit toward the cursor.
+- `centipede.enabled`, `maxSpeed`, `maxAcceleration`, `followStrength`, `deadZone`, `gap`, `flies`, and `exitShout`. The connected row keeps its fixed shape while moving as one unit toward the cursor; it stays still while the cursor remains inside `deadZone`, preventing small mouse movements from making the formation jitter.
 - `poopChase.enabled`, `variant`, `sourceId`, `participantIds`, `maxSpeed`, `followStrength`, `deadZone`, `gap`, `initialDropDelayMs`, `dropVisibleBeforeEatMs`, `poopDurationMs`, `eatRadius`, `eatDurationMs`, `consumedDelayMs`, `roundResetDelayMs`, `droppingTtlMs`, `poopSize`, and `stinkSize`.
 - `poopChase.maxDroppings`: fixed at `1`. For `self-poop`, `sourceId` remains the selected self and eaters never become the pooping source. For `cursor-centipede`, `sourceId` is null and the click-through effect follows the real cursor.
 - `freeRoam.speedMin`, `speedMax`, `turnIntervalMs`.

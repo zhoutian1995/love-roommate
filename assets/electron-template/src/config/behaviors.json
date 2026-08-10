@@ -40,6 +40,7 @@
     "maxSpeed": 115,
     "maxAcceleration": 180,
     "followStrength": 2.4,
+    "deadZone": 32,
     "gap": 7,
     "poopCursor": true,
     "flies": true,

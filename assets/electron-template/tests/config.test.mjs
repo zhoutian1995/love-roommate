@@ -57,6 +57,7 @@ test('public configuration stays inside v1 contract', () => {
   assert.equal(behaviors.groupShout.enabled, ['group-shout', 'all'].includes(config.selection.mode));
   assert.equal(behaviors.poopChase.enabled, config.selection.chaseVariant === 'self-poop');
   assert.equal(behaviors.centipede.enabled, config.selection.chaseVariant === 'cursor-centipede');
+  assert.equal(behaviors.centipede.deadZone, 32);
 });
 
 test('pause shortcut registration uses a distinct fallback only when the primary key is unavailable', () => {

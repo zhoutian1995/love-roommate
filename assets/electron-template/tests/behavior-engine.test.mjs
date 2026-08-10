@@ -313,6 +313,33 @@ test('centipede follows the cursor while preserving its connected row', () => {
   }
 });
 
+test('no-self cursor centipede stays still while the cursor remains inside the configured dead zone', () => {
+  const engine = fixture(5);
+  engine.toggleCentipede({ x: 600, y: 400 });
+  runUntilFormationComplete(engine, { x: 600, y: 400 });
+
+  const leader = engine.centipedeParticipants()[0];
+  const rightHead = engine.anchorsFor(leader, 'right').head;
+  const leftHead = engine.anchorsFor(leader, 'left').head;
+  const size = engine.config.render.spriteSize;
+  const followAnchor = {
+    x: leader.x + (rightHead[0] + leftHead[0]) / 2 * size,
+    y: leader.y + (rightHead[1] + leftHead[1]) / 2 * size
+  };
+
+  for (const pet of engine.centipedeParticipants()) {
+    pet.vx = 0;
+    pet.vy = 0;
+  }
+  engine.initializeTrail(leader, engine.centipedeParticipants().length);
+  const before = positions(engine);
+  const cursorInsideDeadZone = { x: followAnchor.x + 16, y: followAnchor.y };
+
+  for (let frame = 0; frame < 60; frame += 1) engine.update(1 / 60, cursorInsideDeadZone);
+
+  assert.equal(maxPositionDelta(before, positions(engine)), 0);
+});
+
 test('centipede excludes the selected self and leaves that character as a stationary spectator', () => {
   const engine = fixture(5);
   engine.config.selection.userCharacterId = 'person-3';
