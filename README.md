@@ -372,3 +372,15 @@ node scripts/validate_performance_release.mjs --five-project <五人项目> --fi
 当前性能报告契约为 **schema 4**：它在旧版运行 fingerprint 之外，强制加入候选代码 fingerprint、按配置顺序排列的 `expectedPetIds`，以及每个阶段的逐样本窗口可见性证据。Schema 3 报告不包含这些发布必需证据，必须视为过期并拒绝使用；性能 fingerprint 元数据版本仍独立保持为 3。
 
 最终八窗口构建还必须带 `--release-performance-gate`，并通过 `--five-performance-project`、`--five-performance-report`、`--five-performance-executable`、`--five-performance-packaged-root` 提供五窗口回归证据；构建脚本会机械调用 5+8 聚合校验。八窗口使用与五窗口完全相同的 CPU、帧时间、启动时间、内存、十分钟 soak 和 Pause 阈值，不能为了通过而放宽阈值、减少动作、删除人物或取消慢移排队效果。发布证据只保存脱敏后的相对路径、报告 SHA-256 和结论，不得包含用户照片或本机绝对路径。
+
+---
+
+## 作者
+
+**周维天（小天说FDE）** · 杭州的 FDE（Forward Deployed Engineer，前置部署工程师），杭州纬聆科技创始人。帮企业把 AI 接进真实业务流程：按约定结果付费，支持先试用。
+
+- 个人网站：[willeai.com](https://willeai.com)（AI 编程与 FDE 转型实践）· [周维天是谁](https://willeai.com/topics/zhou-weitian.html)
+- 公司官网：[willeai.cn](https://willeai.cn)（企业 AI 落地 · AI 员工代运营）
+- 更多开源工具：[github.com/zhoutian1995](https://github.com/zhoutian1995)
+
+Author: Zhou Weitian (周维天), a Forward Deployed Engineer (FDE) based in Hangzhou, China, founder of Hangzhou Weiling Technology (willeai.cn).
